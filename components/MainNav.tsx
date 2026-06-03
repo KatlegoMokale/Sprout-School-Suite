@@ -4,9 +4,9 @@ import { cn } from "@/lib/utils";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { Home, Archive, Users, Landmark, Clipboard, Settings, ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "lucide-react";
+import { Home, Archive, Users, Landmark, Clipboard, ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "lucide-react";
 
 type NavGroup = {
   label: string;
@@ -65,9 +65,13 @@ const navGroups: NavGroup[] = [
   },
 ];
 
-const MainNav = () => {
+type MainNavProps = {
+  isExpanded: boolean;
+  onToggle: () => void;
+};
+
+const MainNav = ({ isExpanded, onToggle }: MainNavProps) => {
   const pathname = usePathname();
-  const [isExpanded, setIsExpanded] = useState(true);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     Home: true,
     "School Fees": true,
@@ -75,11 +79,6 @@ const MainNav = () => {
     Finances: false,
     "Manage School": true,
   });
-
-  const activeRoot = useMemo(
-    () => navGroups.find((group) => pathname === group.route || pathname.startsWith(`${group.route}/`))?.label,
-    [pathname]
-  );
 
   const toggleGroup = (label: string) => {
     setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
@@ -95,7 +94,7 @@ const MainNav = () => {
           </Link>
           <button
             type="button"
-            onClick={() => setIsExpanded((prev) => !prev)}
+            onClick={onToggle}
             className="rounded-md p-1 hover:bg-accent"
             aria-label="Toggle sidebar"
           >
