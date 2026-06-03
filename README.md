@@ -36,3 +36,14 @@ git clone https://github.com/yourusername/daycare-management-system.git
 cd daycare-management-system
 npm install
 npm run dev
+```
+
+## Demo Setup
+
+For a client-safe demo, point `MONGODB_URI` to a separate demo database and seed it with realistic dummy records:
+
+```bash
+npm run seed:demo -- --reset
+```
+
+The script creates demo users, staff, classes, students, fees, payments, salaries, groceries, petty cash, and fundraiser data. See [DEMO.md](./DEMO.md) for a recommended branch workflow and demo credentials setup.

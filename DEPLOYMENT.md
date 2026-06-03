@@ -20,6 +20,7 @@ If `npm run build` passes, the app is ready to deploy.
 Required:
 - `MONGODB_URI` for database access
 - `AUTH_SECRET` for signed login sessions
+- `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_FULL_NAME` if you want to seed an initial admin quickly
 
 ## 3. Seed first admin user
 
@@ -30,6 +31,15 @@ ADMIN_EMAIL="admin@yourdomain.com" \
 ADMIN_PASSWORD="strong-password-here" \
 ADMIN_FULL_NAME="Your Admin Name" \
 npm run seed:admin
+```
+
+For a showcase or portfolio deployment, use a separate demo database and seed realistic non-production data:
+
+```bash
+DEMO_ADMIN_EMAIL="demo@yourdomain.com" \
+DEMO_ADMIN_PASSWORD="strong-demo-password" \
+DEMO_ADMIN_FULL_NAME="Demo Admin" \
+npm run seed:demo -- --reset
 ```
 
 ## 4. Deploy on Vercel (recommended)
