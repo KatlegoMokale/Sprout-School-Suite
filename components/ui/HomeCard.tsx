@@ -18,16 +18,16 @@ interface CardProps {
 
 const HomeCard = ({title, value, subtext, date}: CardProps) => {
   return (
-    <Card className=''>
-    <CardHeader>
-      <CardTitle>{title}</CardTitle>
-      <CardDescription>{value}</CardDescription>
+    <Card className="overflow-hidden border-none bg-gradient-to-br from-white via-amber-50 to-emerald-50">
+    <CardHeader className="pb-3">
+      <CardTitle className="text-lg">{title}</CardTitle>
+      <CardDescription className="text-3xl font-semibold text-emerald-800">{value}</CardDescription>
     </CardHeader>
     <CardContent>
-      <p>{subtext}</p>
+      <p className="text-sm text-stone-600">{subtext}</p>
     </CardContent>
     <CardFooter>
-      <p>{date}</p>
+      <p className="rounded-full bg-white/80 px-3 py-1 text-xs font-medium text-stone-500">{date}</p>
     </CardFooter>
   </Card>
   

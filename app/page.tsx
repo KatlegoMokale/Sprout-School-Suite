@@ -21,9 +21,17 @@ import { fetchGroceries, selectGroceries, selectGroceriesStatus } from "@/lib/fe
 import { fetchSchoolFeesSetup, selectSchoolFeesSetup, selectSchoolFeesSetupStatus } from '@/lib/features/schoolFeesSetup/schoolFeesSetupSlice'
 import { fetchStudentSchoolFees, selectStudentSchoolFees, selectStudentSchoolFeesStatus } from '@/lib/features/studentSchoolFees/studentSchoolFeesSlice'
 import { useDispatch, useSelector } from "react-redux"
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import { useGetStudentsQuery } from '@/lib/features/api/apiSlice'
 import { IStudentFeesSchema } from "@/lib/utils";
+
+const currencyFormatter = new Intl.NumberFormat("en-ZA", {
+  style: "currency",
+  currency: "ZAR",
+  maximumFractionDigits: 2,
+});
+
+const pieColors = ["#0f766e", "#f59e0b"];
 
 // Add this function before the Dashboard component
 export default function Dashboard() {
@@ -230,7 +238,7 @@ export default function Dashboard() {
   const classData = classes.map(cls => ({
     name: cls.name,
     students: students.filter(student => student.studentClass === cls.$id).length
-  }))
+  })).sort((a, b) => b.students - a.students)
 
   const upcomingBirthdays = [...students, ...stuff]
     .filter(person => {
@@ -260,8 +268,11 @@ export default function Dashboard() {
   const outstandingFeesPercentage = totalOutstanding 
     ? (totalOutstanding / (totalRevenue + totalOutstanding)) * 100 
     : 0;
-
-  const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8']
+  
+  const registrationStatusData = [
+    { name: "Registered", value: registeredStudents.length },
+    { name: "Unregistered", value: unregisteredStudents.length },
+  ];
 
   // Comment out the useEffect that tries to fetch student school fees
   // useEffect(() => {
@@ -277,39 +288,67 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="px-4 pb-8">
-      <h1 className="text-3xl font-bold mb-8 text-green-800">AWDCC Dashboard</h1>
+    <div className="space-y-8 px-1 pb-8">
+      <section className="relative overflow-hidden rounded-[32px] border border-white/70 bg-[linear-gradient(135deg,rgba(17,94,89,0.97),rgba(20,83,45,0.92),rgba(120,53,15,0.92))] px-6 py-7 text-white shadow-[0_30px_80px_rgba(21,128,61,0.18)] sm:px-8">
+        <div className="absolute right-0 top-0 h-44 w-44 rounded-full bg-white/10 blur-3xl" />
+        <div className="absolute bottom-[-3rem] left-[-2rem] h-40 w-40 rounded-full bg-amber-200/20 blur-3xl" />
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.28em] text-emerald-100/80">
+              School operations overview
+            </p>
+            <h1 className="mb-3 pt-0 text-4xl text-white sm:text-5xl">A polished view of your daycare in motion.</h1>
+            <p className="max-w-xl text-sm text-emerald-50/80 sm:text-base">
+              Track enrolment, fee collection, staffing, and daily operations from one calm, client-ready dashboard.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3 lg:min-w-[420px]">
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm">
+              <p className="text-xs uppercase tracking-[0.2em] text-emerald-50/70">Revenue</p>
+              <p className="mt-2 text-2xl font-semibold">{currencyFormatter.format(totalRevenue)}</p>
+            </div>
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm">
+              <p className="text-xs uppercase tracking-[0.2em] text-emerald-50/70">Students</p>
+              <p className="mt-2 text-2xl font-semibold">{students.length}</p>
+            </div>
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm">
+              <p className="text-xs uppercase tracking-[0.2em] text-emerald-50/70">Outstanding</p>
+              <p className="mt-2 text-2xl font-semibold">{currencyFormatter.format(totalOutstanding)}</p>
+            </div>
+          </div>
+        </div>
+      </section>
       
       {/* Quick Stats */}
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 mb-8">
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         <QuickStatCard
           icon={<GraduationCap className="h-6 w-6" />}
           title="Total Students"
           value={students.length}
-          color="bg-blue-500"
+          color="from-sky-500 to-cyan-400"
         />
         <QuickStatCard
           icon={<Users className="h-6 w-6" />}
           title="Total Teachers"
           value={stuff.length}
-          color="bg-purple-500"
+          color="from-fuchsia-500 to-rose-400"
         />
         <QuickStatCard
           icon={<BookOpen className="h-6 w-6" />}
           title="Total Classes"
           value={classes.length}
-          color="bg-orange-500"
+          color="from-orange-500 to-amber-400"
         />
         <QuickStatCard
           icon={<CalendarIcon className="h-6 w-6" />}
           title="Upcoming Events"
           value={events.length}
-          color="bg-pink-500"
+          color="from-emerald-500 to-lime-400"
         />
       </div>
 
       {/* Financial Summary */}
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 mb-8">
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         {summaryCards.map((card, index) => (
           <motion.div
             key={card.title}
@@ -317,102 +356,188 @@ export default function Dashboard() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: index * 0.1 }}
           >
-            <Card className={`${card.color} text-white`}>
+            <Card className="overflow-hidden border-none bg-gradient-to-br from-stone-950 via-emerald-950 to-emerald-900 text-white">
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-lg font-medium">{card.title}</CardTitle>
-                <card.icon className="h-5 w-5 opacity-75" />
+                <div>
+                  <p className="text-xs uppercase tracking-[0.2em] text-emerald-100/60">Finance</p>
+                  <CardTitle className="mt-2 text-lg font-medium text-white">{card.title}</CardTitle>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/10 p-3">
+                  <card.icon className="h-5 w-5 opacity-90" />
+                </div>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">R {card.amount.toFixed(2)}</div>
+                <div className="text-3xl font-bold">{currencyFormatter.format(card.amount)}</div>
               </CardContent>
             </Card>
           </motion.div>
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2 mb-8">
+      <div className="grid gap-6 lg:grid-cols-2">
         {/* Registration Status */}
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-emerald-100/80 bg-gradient-to-r from-emerald-50 to-white">
             <CardTitle>Student Registration Status ({currentYear})</CardTitle>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
               <PieChart>
+                <defs>
+                  <filter id="pieGlow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feDropShadow dx="0" dy="10" stdDeviation="10" floodColor="#0f766e" floodOpacity="0.15" />
+                  </filter>
+                </defs>
                 <Pie
-                  data={[
-                    { name: 'Registered', value: registeredStudents.length },
-                    { name: 'Unregistered', value: unregisteredStudents.length }
-                  ]}
+                  data={registrationStatusData}
                   cx="50%"
                   cy="50%"
-                  outerRadius={80}
-                  fill="#8884d8"
+                  innerRadius={62}
+                  outerRadius={92}
+                  paddingAngle={4}
                   dataKey="value"
+                  stroke="rgba(255,255,255,0.9)"
+                  strokeWidth={5}
+                  filter="url(#pieGlow)"
                   label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  labelLine={false}
                 >
                   {
-                    [0, 1].map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    registrationStatusData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={pieColors[index % pieColors.length]} />
                     ))
                   }
                 </Pie>
-                <Tooltip />
-                <Legend />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: "18px",
+                    border: "1px solid rgba(16, 185, 129, 0.15)",
+                    background: "rgba(255, 255, 255, 0.95)",
+                    boxShadow: "0 18px 48px rgba(15, 118, 110, 0.14)",
+                  }}
+                  formatter={(value: number) => [`${value} students`, "Count"]}
+                />
+                <text
+                  x="50%"
+                  y="46%"
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  className="fill-stone-400 text-[11px] uppercase tracking-[0.28em]"
+                >
+                  Total
+                </text>
+                <text
+                  x="50%"
+                  y="57%"
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  className="fill-stone-900 text-[28px] font-semibold"
+                >
+                  {students.length}
+                </text>
               </PieChart>
             </ResponsiveContainer>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {registrationStatusData.map((item, index) => (
+                <div key={item.name} className="rounded-2xl border border-stone-100 bg-stone-50/80 px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: pieColors[index] }} />
+                    <span className="text-sm font-medium text-stone-700">{item.name}</span>
+                  </div>
+                  <p className="mt-2 text-2xl font-semibold text-stone-900">{item.value}</p>
+                </div>
+              ))}
+            </div>
           </CardContent>
         </Card>
 
         {/* Class Distribution */}
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-amber-100/80 bg-gradient-to-r from-amber-50 to-white">
             <CardTitle>Class Distribution</CardTitle>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={classData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" />
-                <YAxis />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="students" fill="#8884d8" />
+                <defs>
+                  <linearGradient id="classBarGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#f59e0b" />
+                    <stop offset="100%" stopColor="#f97316" />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="4 8" vertical={false} stroke="#f2e8d8" />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fill: "#6b7280", fontSize: 12 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={{ fill: "#6b7280", fontSize: 12 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <Tooltip
+                  cursor={{ fill: "rgba(245, 158, 11, 0.08)" }}
+                  contentStyle={{
+                    borderRadius: "18px",
+                    border: "1px solid rgba(245, 158, 11, 0.18)",
+                    background: "rgba(255, 255, 255, 0.95)",
+                    boxShadow: "0 18px 48px rgba(217, 119, 6, 0.14)",
+                  }}
+                  formatter={(value: number) => [`${value} students`, "Enrolled"]}
+                />
+                <Bar dataKey="students" fill="url(#classBarGradient)" radius={[14, 14, 6, 6]} maxBarSize={54} />
               </BarChart>
             </ResponsiveContainer>
+            <div className="mt-4 rounded-2xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-sm text-stone-600">
+              Highest enrolment: <span className="font-semibold text-stone-900">{classData[0]?.name ?? "No classes yet"}</span>
+            </div>
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2 mb-8">
+      <div className="grid gap-6 lg:grid-cols-2">
         {/* Upcoming Birthdays */}
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-rose-100/80 bg-gradient-to-r from-rose-50 to-white">
             <CardTitle>Upcoming Birthdays (Next 7 Days)</CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="space-y-2">
-              {upcomingBirthdays.map((person, index) => (
-                <li key={index} className="flex items-center space-x-2">
-                  <CakeIcon className="h-5 w-5 text-pink-500" />
-                  <span>{person.firstName} {person.surname} - {person.day} {person.month} (Turning {person.turningAge})</span>
-                </li>
-              ))}
-            </ul>
+            {upcomingBirthdays.length > 0 ? (
+              <ul className="space-y-3">
+                {upcomingBirthdays.map((person, index) => (
+                  <li key={index} className="flex items-center justify-between rounded-2xl border border-rose-100 bg-rose-50/55 px-4 py-3">
+                    <div className="flex items-center space-x-3">
+                      <span className="rounded-xl bg-white p-2 shadow-sm">
+                        <CakeIcon className="h-5 w-5 text-pink-500" />
+                      </span>
+                      <span className="text-sm text-stone-700">{person.firstName} {person.surname}</span>
+                    </div>
+                    <span className="text-sm font-medium text-stone-500">{person.day} {person.month} • Turning {person.turningAge}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 px-4 py-10 text-center text-sm text-stone-500">
+                No birthdays in the next 7 days.
+              </div>
+            )}
           </CardContent>
         </Card>
 
         {/* Outstanding Fees */}
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-orange-100/80 bg-gradient-to-r from-orange-50 to-white">
             <CardTitle>Outstanding Fees</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-4xl font-bold mb-4">{outstandingFeesPercentage.toFixed(2)}%</div>
-            <div className="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
-              <div className="bg-red-600 h-2.5 rounded-full" style={{ width: `${outstandingFeesPercentage}%` }}></div>
+            <div className="mb-4 text-4xl font-bold text-stone-900">{outstandingFeesPercentage.toFixed(2)}%</div>
+            <div className="h-3 w-full rounded-full bg-orange-100">
+              <div className="h-3 rounded-full bg-gradient-to-r from-orange-400 to-red-500" style={{ width: `${outstandingFeesPercentage}%` }}></div>
             </div>
-            <p className="mt-2 text-sm text-gray-600">Total Outstanding: R {totalOutstanding.toFixed(2)}</p>
+            <p className="mt-3 text-sm text-stone-600">Total Outstanding: {currencyFormatter.format(totalOutstanding)}</p>
           </CardContent>
         </Card>
       </div>
@@ -420,9 +545,9 @@ export default function Dashboard() {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Recent Transactions */}
         <Card className="lg:col-span-2 overflow-hidden">
-          <CardHeader className="bg-green-50 border-b">
+          <CardHeader className="border-b border-emerald-100 bg-gradient-to-r from-emerald-50 to-white">
             <div className="flex justify-between items-center">
-              <CardTitle className="text-xl font-semibold text-green-800">Recent Transactions</CardTitle>
+              <CardTitle className="text-xl font-semibold text-emerald-900">Recent Transactions</CardTitle>
               <Select1 value={sortPeriod} onValueChange={setSortPeriod}>
                 <SelectTrigger className="w-[180px]">
                   <SelectValue1 placeholder="Sort by period" />
@@ -440,7 +565,7 @@ export default function Dashboard() {
           <CardContent className="p-0">
             <div className="max-h-[400px] overflow-auto">
               <Table>
-                <TableHeader className="bg-green-50 sticky top-0">
+                <TableHeader className="sticky top-0 bg-emerald-50/95 backdrop-blur">
                   <TableRow>
                     <TableHead className="w-[180px]">Student</TableHead>
                     <TableHead>Age</TableHead>
@@ -451,14 +576,14 @@ export default function Dashboard() {
                 </TableHeader>
                 <TableBody>
                   {filteredTransactions.map((transaction, index) => (
-                    <TableRow key={transaction.$id} className="hover:bg-green-50">
+                    <TableRow key={transaction.$id} className="hover:bg-emerald-50/60">
                       <TableCell className="font-medium">{transaction.firstName} {transaction.surname}</TableCell>
                       <TableCell>
                         {students.find(student => student.$id === transaction.studentId)?.age || 'N/A'}
                       </TableCell>
                       <TableCell>{transaction.paymentMethod}</TableCell>
                       <TableCell>{new Date(transaction.paymentDate).toLocaleDateString()}</TableCell>
-                      <TableCell className="text-right">R {transaction.amount.toFixed(2)}</TableCell>
+                      <TableCell className="text-right">{currencyFormatter.format(transaction.amount)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -469,8 +594,8 @@ export default function Dashboard() {
 
         {/* Expenses */}
         <Card className="overflow-hidden">
-          <CardHeader className="bg-green-50 border-b">
-            <CardTitle className="text-xl font-semibold text-green-800">Expenses</CardTitle>
+          <CardHeader className="border-b border-amber-100 bg-gradient-to-r from-amber-50 to-white">
+            <CardTitle className="text-xl font-semibold text-amber-900">Expenses</CardTitle>
           </CardHeader>
           <CardContent className="p-4">
             <Tabs defaultValue="all">
@@ -506,27 +631,27 @@ export default function Dashboard() {
               <div className="max-h-[300px] overflow-auto">
                 <TabsContent value="all">
                   <Table>
-                    <TableHeader className="bg-green-50 sticky top-0">
+                    <TableHeader className="sticky top-0 bg-amber-50/95 backdrop-blur">
                       <TableRow>
                         <TableHead>Type</TableHead>
                         <TableHead className="text-right">Total</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      <TableRow className="hover:bg-green-50">
+                      <TableRow className="hover:bg-amber-50/60">
                         <TableCell>Grocery</TableCell>
-                        <TableCell className="text-right">R {filteredGrocery.reduce((acc, item) => acc + item.totalPaid, 0).toFixed(2)}</TableCell>
+                        <TableCell className="text-right">{currencyFormatter.format(filteredGrocery.reduce((acc, item) => acc + item.totalPaid, 0))}</TableCell>
                       </TableRow>
-                      <TableRow className="hover:bg-green-50">
+                      <TableRow className="hover:bg-amber-50/60">
                         <TableCell>Petty Cash</TableCell>
-                        <TableCell className="text-right">R {filteredPettyCash.reduce((acc, item) => acc + item.price, 0).toFixed(2)}</TableCell>
+                        <TableCell className="text-right">{currencyFormatter.format(filteredPettyCash.reduce((acc, item) => acc + item.price, 0))}</TableCell>
                       </TableRow>
                     </TableBody>
                   </Table>
                 </TabsContent>
                 <TabsContent value="pettyCash">
                   <Table>
-                    <TableHeader className="bg-green-50 sticky top-0">
+                    <TableHeader className="sticky top-0 bg-amber-50/95 backdrop-blur">
                       <TableRow>
                         <TableHead>Date</TableHead>
                         <TableHead>Description</TableHead>
@@ -535,10 +660,10 @@ export default function Dashboard() {
                     </TableHeader>
                     <TableBody>
                       {filteredPettyCash.map((item) => (
-                        <TableRow key={item.$id} className="hover:bg-green-50">
+                        <TableRow key={item.$id} className="hover:bg-amber-50/60">
                           <TableCell>{new Date(item.date).toLocaleDateString()}</TableCell>
                           <TableCell>{item.itemName}</TableCell>
-                          <TableCell className="text-right">R {item.price.toFixed(2)}</TableCell>
+                          <TableCell className="text-right">{currencyFormatter.format(item.price)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -546,7 +671,7 @@ export default function Dashboard() {
                 </TabsContent>
                 <TabsContent value="grocery">
                   <Table>
-                    <TableHeader className="bg-green-50 sticky top-0">
+                    <TableHeader className="sticky top-0 bg-amber-50/95 backdrop-blur">
                       <TableRow>
                         <TableHead>Date</TableHead>
                         <TableHead>Summary</TableHead>
@@ -555,10 +680,10 @@ export default function Dashboard() {
                     </TableHeader>
                     <TableBody>
                       {filteredGrocery.map((item) => (
-                        <TableRow key={item.$id} className="hover:bg-green-50">
+                        <TableRow key={item.$id} className="hover:bg-amber-50/60">
                           <TableCell>{new Date(item.date).toLocaleDateString()}</TableCell>
                           <TableCell>{item.summery}</TableCell>
-                          <TableCell className="text-right">R {item.totalPaid.toFixed(2)}</TableCell>
+                          <TableCell className="text-right">{currencyFormatter.format(item.totalPaid)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -575,13 +700,18 @@ export default function Dashboard() {
 
 function QuickStatCard({ icon, title, value, color }: { icon: React.ReactNode, title: string, value: React.ReactNode, color: string }) {
   return (
-    <Card className={`${color} text-white`}>
+    <Card className={`overflow-hidden border-none bg-gradient-to-br ${color} text-white`}>
       <CardHeader className="flex flex-row items-center justify-between pb-2">
-        <CardTitle className="text-lg font-medium">{title}</CardTitle>
-        {icon}
+        <div>
+          <p className="text-xs uppercase tracking-[0.2em] text-white/70">Snapshot</p>
+          <CardTitle className="mt-2 text-lg font-medium text-white">{title}</CardTitle>
+        </div>
+        <div className="rounded-2xl border border-white/20 bg-white/10 p-3">
+          {icon}
+        </div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-3xl font-bold">{value}</div>
       </CardContent>
     </Card>
   )
