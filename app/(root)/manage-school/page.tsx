@@ -38,6 +38,7 @@ import { fetchPettyCash, selectPettyCash } from "@/lib/features/pettyCash/pettyC
 import { fetchGroceries, selectGroceries } from "@/lib/features/grocery/grocerySlice"
 import { toast } from "@/hooks/use-toast"
 import StaffTable from "@/components/ui/StaffTable"
+import CsvStaffImport from "@/components/ui/csv-staff-import"
 import {
   AlertDialog,
   AlertDialogContent,
@@ -147,6 +148,7 @@ export default function CreativeStaffManagement() {
           <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
             <h1 className="text-4xl font-bold text-gray-800">Staff Directory</h1>
             <div className="flex gap-2">
+              <CsvStaffImport onImportComplete={() => dispatch(fetchStuff())} />
               <div className="flex rounded-md  p-1">
                 <Button
                   variant={viewMode === 'grid' ? 'default' : 'ghost'}

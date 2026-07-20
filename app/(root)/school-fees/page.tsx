@@ -25,12 +25,13 @@ import { fetchClasses, selectClasses, selectClassesStatus } from '@/lib/features
 import { fetchTransactions, selectTransactions, selectTransactionsStatus } from '@/lib/features/transactions/transactionsSlice';
 import { fetchStudentSchoolFees, selectStudentSchoolFees, selectStudentSchoolFeesStatus } from '@/lib/features/studentSchoolFees/studentSchoolFeesSlice';
 import { fetchSchoolFeesSetup, selectSchoolFeesSetup, selectSchoolFeesSetupStatus } from '@/lib/features/schoolFeesSetup/schoolFeesSetupSlice';
-import { IStudent, IStudentFeesSchema, paymentFormSchema } from "@/lib/utils";
+import { getStudentFeeRegistrationYear, IStudent, IStudentFeesSchema, paymentFormSchema } from "@/lib/utils";
 import { newPayment, updateStudentAmountPaid, updateStudentRegBalance } from "@/lib/actions/user.actions";
 import CustomInputPayment from "@/components/ui/CustomInputPayment";
 import SchoolFeesSetup from "@/components/ui/SchoolFeesSetup";
 import TransactionImport from "@/components/ui/transaction-import";
 import QuickRegistrationBoard from "@/components/ui/QuickRegistrationBoard";
+import { calculateRegistrationBudget, getEffectiveStudentFeeRegistrations, isRegistrationMonthExempt } from "@/lib/fee-calculations";
 
 const newPaymentFormSchema = paymentFormSchema();
 
@@ -97,8 +98,8 @@ export default function SchoolFeeManagement() {
       (!selectedClass || student.studentClass === selectedClass) &&
       `${student.firstName} ${student.surname}`.toLowerCase().includes(searchTerm.toLowerCase()) &&
       (showUnregistered 
-        ? !studentSchoolFees.some(fee => fee.studentId === student.$id && new Date(fee.startDate).getFullYear() === selectedYear)
-        : studentSchoolFees.some(fee => fee.studentId === student.$id && new Date(fee.startDate).getFullYear() === selectedYear)
+        ? !studentSchoolFees.some(fee => fee.studentId === student.$id && getStudentFeeRegistrationYear(fee) === selectedYear)
+        : studentSchoolFees.some(fee => fee.studentId === student.$id && getStudentFeeRegistrationYear(fee) === selectedYear)
       )
     );
   }, [students, selectedClass, searchTerm, showUnregistered, studentSchoolFees, selectedYear]);
@@ -187,6 +188,7 @@ export default function SchoolFeeManagement() {
       body: JSON.stringify({
         studentId: student.$id,
         schoolFeesRegId: selectedPlan.$id,
+        registrationYear: currentYear,
         startDate: now.toISOString().split("T")[0],
         endDate: `${currentYear}-12-31`,
         fees: selectedPlan.monthlyFee,
@@ -302,7 +304,7 @@ export default function SchoolFeeManagement() {
     let runningBalance = 0;
     const now = new Date();
 
-    const sortedFees = [...fees].sort(
+    const sortedFees = getEffectiveStudentFeeRegistrations(fees).sort(
       (a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime()
     );
 
@@ -342,25 +344,29 @@ export default function SchoolFeeManagement() {
         continue;
       }
 
-      runningBalance += fee.fees;
-      items.push({
-        date: startDate.toISOString(),
-        debit: fee.fees,
-        credit: 0,
-        balance: runningBalance,
-      });
+      if (!isRegistrationMonthExempt(fee, startDate)) {
+        runningBalance += fee.fees;
+        items.push({
+          date: startDate.toISOString(),
+          debit: fee.fees,
+          credit: 0,
+          balance: runningBalance,
+        });
+      }
 
       const cursor = new Date(startDate);
       cursor.setMonth(cursor.getMonth() + 1);
 
       while (cursor <= endDate && cursor <= now) {
-        runningBalance += fee.fees;
-        items.push({
-          date: cursor.toISOString(),
-          debit: fee.fees,
-          credit: 0,
-          balance: runningBalance,
-        });
+        if (!isRegistrationMonthExempt(fee, cursor)) {
+          runningBalance += fee.fees;
+          items.push({
+            date: cursor.toISOString(),
+            debit: fee.fees,
+            credit: 0,
+            balance: runningBalance,
+          });
+        }
         cursor.setMonth(cursor.getMonth() + 1);
       }
     }
@@ -443,9 +449,19 @@ export default function SchoolFeeManagement() {
     return sortDirection === "asc" ? compare : -compare;
   });
 
-  const totalFees = studentSchoolFees.reduce((sum, fee) => sum + fee.totalFees, 0);
-  const totalPaid = studentSchoolFees.reduce(
-    (sum, fee) => sum + getCurrentPaidAmount(fee.studentId, fee.totalFees || 0),
+  const effectiveRegistrations = getEffectiveStudentFeeRegistrations(studentSchoolFees).filter(
+    (fee) => getStudentFeeRegistrationYear(fee) === selectedYear
+  );
+  const totalFees = effectiveRegistrations.reduce((sum, fee) => {
+    const plan = schoolFeesSetup.find((item) => item.$id === fee.schoolFeesRegId);
+    return sum + calculateRegistrationBudget(fee, plan).totalFees;
+  }, 0);
+  const totalPaid = effectiveRegistrations.reduce(
+    (sum, fee) => {
+      const plan = schoolFeesSetup.find((item) => item.$id === fee.schoolFeesRegId);
+      const expectedFees = calculateRegistrationBudget(fee, plan).totalFees;
+      return sum + getCurrentPaidAmount(fee.studentId, expectedFees);
+    },
     0
   );
   const totalOutstanding = students.reduce(
@@ -454,7 +470,7 @@ export default function SchoolFeeManagement() {
   );
 
   const summaryCards = [
-    { title: "Total Fees", amount: totalFees, icon: DollarSign, color: "bg-blue-500" },
+    { title: `${selectedYear} Expected Fees`, amount: totalFees, icon: DollarSign, color: "bg-blue-500" },
     { title: "Total Paid", amount: totalPaid, icon: TrendingUp, color: "bg-green-500" },
     { title: "Outstanding", amount: totalOutstanding, icon: CreditCard, color: "bg-yellow-500" },
   ];
@@ -686,7 +702,16 @@ export default function SchoolFeeManagement() {
       <div className="flex items-center justify-between mb-8">
         <h1 className="text-3xl font-bold">School Fee Management</h1>
         <div className="flex items-center gap-4">
-          <TransactionImport students={students} />
+          <TransactionImport
+            students={students}
+            onImportComplete={async () => {
+              await Promise.all([
+                dispatch(fetchStudents()),
+                dispatch(fetchTransactions()),
+                dispatch(fetchStudentSchoolFees()),
+              ])
+            }}
+          />
           <Button variant="outline" onClick={handleUpdateBalances} disabled={isUpdatingBalances}>
             {isUpdatingBalances ? "Updating Balances..." : "Update Balances"}
           </Button>
@@ -696,9 +721,9 @@ export default function SchoolFeeManagement() {
             </DialogTrigger>
             <DialogContent className="bg-white max-w-4xl">
               <DialogHeader>
-                <DialogTitle>Quick Student Registration</DialogTitle>
+                <DialogTitle>Assign Classes and Register Students</DialogTitle>
                 <DialogDescription>
-                  Drag learners from unregistered to registered, or click register on each card.
+                  Filter by age, select students, assign their class, then register them to a fee plan.
                 </DialogDescription>
               </DialogHeader>
               <QuickRegistrationBoard

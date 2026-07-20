@@ -7,6 +7,10 @@ export interface IFeeTransaction extends Document {
   paymentMethod: string;
   paymentDate: string;
   feeType: "registration" | "re-registration" | "school-fees";
+  importKey?: string;
+  importSource?: string;
+  importYear?: number;
+  importPeriod?: string;
 }
 
 const FeeTransactionSchema = new Schema<IFeeTransaction>(
@@ -20,6 +24,10 @@ const FeeTransactionSchema = new Schema<IFeeTransaction>(
       enum: ["registration", "re-registration", "school-fees"],
       required: true,
     },
+    importKey: { type: String, index: true, sparse: true },
+    importSource: { type: String },
+    importYear: { type: Number },
+    importPeriod: { type: String },
   },
   { timestamps: true }
 );

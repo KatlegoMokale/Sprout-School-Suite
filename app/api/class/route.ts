@@ -1,5 +1,6 @@
 import connectToDatabase from "@/lib/mongodb";
 import Class from "@/lib/models/class.model";
+import { classFormSchema } from "@/lib/utils";
 import { NextResponse } from "next/server";
 
 export async function GET() {
@@ -23,14 +24,25 @@ export async function POST(request: Request) {
   try {
     await connectToDatabase();
     const body = await request.json();
-    const newClass = await Class.create(body);
+    const validation = classFormSchema().safeParse(body);
+
+    if (!validation.success) {
+      return NextResponse.json(
+        { message: validation.error.issues[0]?.message || "Invalid class details" },
+        { status: 400 }
+      );
+    }
+
+    const newClass = await Class.create(validation.data);
+    const classData = newClass.toObject();
+    delete classData.monthlyFee;
     return NextResponse.json(
-      { message: "Class created successfully", data: newClass },
+      { message: "Class created successfully", data: classData },
       { status: 201 }
     );
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : "Failed to create class";
-    return NextResponse.json({ message }, { status: 500 });
+    return NextResponse.json({ message }, { status: 400 });
   }
 }

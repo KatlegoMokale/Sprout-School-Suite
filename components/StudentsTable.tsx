@@ -41,8 +41,13 @@ interface IStudent {
   age: number
   studentClass: string
   p1_firstName: string
-  p1_surname: string
-  p1_phoneNumber: string
+  p1_surname?: string
+  p1_phoneNumber?: string
+  guardian1?: {
+    firstName?: string
+    surname?: string
+    phoneNumber?: string
+  }
 }
 
 interface IClass {
@@ -180,8 +185,14 @@ export default function StudentManagement() {
                       <TableCell>{student.surname}</TableCell>
                       <TableCell>{student.dateOfBirth}</TableCell>
                       <TableCell>{classes.find((c: { $id: string }) => c.$id === student.studentClass)?.name || 'N/A'}</TableCell>
-                      <TableCell>{student.p1_firstName} {student.p1_surname}</TableCell>
-                      <TableCell>{student.p1_phoneNumber}</TableCell>
+                      <TableCell>
+                        {[student.guardian1?.firstName || student.p1_firstName, student.guardian1?.surname || student.p1_surname]
+                          .filter(Boolean)
+                          .join(" ") || "Not provided"}
+                      </TableCell>
+                      <TableCell>
+                        {student.guardian1?.phoneNumber || student.p1_phoneNumber || "Not provided"}
+                      </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>

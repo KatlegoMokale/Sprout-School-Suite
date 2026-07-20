@@ -46,7 +46,7 @@ import { IClass, IStudent } from "@/lib/utils"
 import { RootState, AppDispatch } from '@/lib/store' // Import RootState and AppDispatch
 import { fetchStudents, selectStudents } from '@/lib/features/students/studentsSlice' // Import Redux actions and selectors
 import { fetchClasses, selectClasses } from '@/lib/features/classes/classesSlice' // Import Redux actions and selectors
-import { number } from "zod"
+import { toast } from "@/hooks/use-toast"
 
 export default function StudentManagement() {
   const dispatch = useDispatch<AppDispatch>() // Use AppDispatch type for dispatch
@@ -60,6 +60,9 @@ export default function StudentManagement() {
   const [sortConfig, setSortConfig] = useState<{ key: keyof IStudent; direction: 'asc' | 'desc' } | null>(null)
   const [manageRegistrationOpen, setManageRegistrationOpen] = useState(false)
   const [selectedStudentForRegistration, setSelectedStudentForRegistration] = useState<IStudent | null>(null)
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([])
+  const [assignmentClassId, setAssignmentClassId] = useState("")
+  const [isAssigningClass, setIsAssigningClass] = useState(false)
 
   const recordsPerPage = 10
 
@@ -118,6 +121,10 @@ export default function StudentManagement() {
   const currentRecords = sortedStudents.slice(indexOfFirstRecord, indexOfLastRecord)
 
   const totalPages = Math.ceil(sortedStudents.length / recordsPerPage)
+  const currentPageStudentIds = currentRecords.map((student) => student.$id)
+  const allCurrentPageStudentsSelected =
+    currentPageStudentIds.length > 0 &&
+    currentPageStudentIds.every((studentId) => selectedStudentIds.includes(studentId))
 
   const handleSort = (key: keyof IStudent) => {
     setSortConfig((prevConfig) => {
@@ -129,16 +136,59 @@ export default function StudentManagement() {
   }
 
   const getClassName = (studentClass: string) => {
-    if (!studentClass) return "N/A"
-    return classes.find((c) => c.$id === studentClass)?.name || studentClass
+    if (!studentClass || studentClass === "Imported") return "Unassigned"
+    return classes.find((c) => c.$id === studentClass)?.name || "Unassigned"
   }
- 
-  let counter = 0;
-  students.forEach(student => {
-    counter++;
-    console.log(student.firstName + " " + student.age)
-  });
-  console.log("Total " + counter )
+
+  const toggleStudentSelection = (studentId: string) => {
+    setSelectedStudentIds((current) =>
+      current.includes(studentId)
+        ? current.filter((id) => id !== studentId)
+        : [...current, studentId]
+    )
+  }
+
+  const toggleCurrentPageSelection = () => {
+    setSelectedStudentIds((current) =>
+      allCurrentPageStudentsSelected
+        ? current.filter((id) => !currentPageStudentIds.includes(id))
+        : Array.from(new Set([...current, ...currentPageStudentIds]))
+    )
+  }
+
+  const assignSelectedStudentsToClass = async () => {
+    if (!assignmentClassId || selectedStudentIds.length === 0) return
+
+    setIsAssigningClass(true)
+    try {
+      const response = await fetch("/api/students", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentIds: selectedStudentIds, studentClass: assignmentClassId }),
+      })
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Could not assign the selected students.")
+      }
+
+      await dispatch(fetchStudents())
+      setSelectedStudentIds([])
+      setSelectedClass("all")
+      toast({
+        title: "Class Assigned",
+        description: `${data.matchedCount} student(s) are now assigned to the selected class.`,
+      })
+    } catch (error) {
+      toast({
+        title: "Class Assignment Failed",
+        description: error instanceof Error ? error.message : "Could not assign students.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsAssigningClass(false)
+    }
+  }
 
   return (
     <div className="  px-4 py-8">
@@ -203,12 +253,48 @@ export default function StudentManagement() {
 
             </div>
           </div>
+          <div className="mt-4 flex flex-col gap-2 rounded-md border bg-slate-50 p-3 sm:flex-row sm:items-center">
+            <span className="text-sm font-medium">{selectedStudentIds.length} student(s) selected</span>
+            <Select1 value={assignmentClassId} onValueChange={setAssignmentClassId}>
+              <SelectTrigger className="bg-white sm:w-[220px]">
+                <SelectValue1 placeholder="Assign to class" />
+              </SelectTrigger>
+              <SelectContent className="bg-white">
+                {classes.map((classItem) => (
+                  <SelectItem key={classItem.$id} value={classItem.$id}>
+                    {classItem.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select1>
+            <Button
+              size="sm"
+              onClick={assignSelectedStudentsToClass}
+              disabled={isAssigningClass || !assignmentClassId || selectedStudentIds.length === 0}
+            >
+              {isAssigningClass ? "Assigning..." : "Assign Selected"}
+            </Button>
+            {selectedStudentIds.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => setSelectedStudentIds([])}>
+                Clear Selection
+              </Button>
+            )}
+          </div>
         </CardHeader>
         <CardContent>
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-10">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4"
+                      aria-label="Select students on this page"
+                      checked={allCurrentPageStudentsSelected}
+                      onChange={toggleCurrentPageSelection}
+                    />
+                  </TableHead>
                   <TableHead onClick={() => handleSort('firstName')} className="cursor-pointer">
                     Name {sortConfig?.key === 'firstName' && (sortConfig.direction === 'asc' ? '▲' : '▼')}
                   </TableHead>
@@ -236,6 +322,15 @@ export default function StudentManagement() {
                       transition={{ duration: 0.2 }}
                     >
                       <TableCell>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4"
+                          aria-label={`Select ${student.firstName} ${student.surname}`}
+                          checked={selectedStudentIds.includes(student.$id)}
+                          onChange={() => toggleStudentSelection(student.$id)}
+                        />
+                      </TableCell>
+                      <TableCell>
                         <div className="flex items-center gap-3">
                           <Avatar>
                             <AvatarImage src={`https://api.dicebear.com/6.x/initials/svg?seed=${student.firstName} ${student.surname}`} />
@@ -251,8 +346,14 @@ export default function StudentManagement() {
                       <TableCell>{student.dateOfBirth}</TableCell>
                       <TableCell>{student.age}</TableCell>
                       <TableCell>{getClassName(student.studentClass)}</TableCell>
-                      <TableCell>{student.p1_firstName} {student.p1_surname}</TableCell>
-                      <TableCell>{student.p1_phoneNumber}</TableCell>
+                      <TableCell>
+                        {[student.guardian1?.firstName || student.p1_firstName, student.guardian1?.surname || student.p1_surname]
+                          .filter(Boolean)
+                          .join(" ") || "Not provided"}
+                      </TableCell>
+                      <TableCell>
+                        {student.guardian1?.phoneNumber || student.p1_phoneNumber || "Not provided"}
+                      </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>

@@ -31,6 +31,9 @@ const toMonthsRange = (start: number, end: number, unit: "months" | "years") => 
   return { min: start * 12, max: end * 12 + 11 };
 };
 
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // ─── GET all students (sorted newest first) ──────────────────────────
 export async function GET() {
   try {
@@ -49,6 +52,55 @@ export async function GET() {
   }
 }
 
+export async function PATCH(request: Request) {
+  try {
+    await connectToDatabase();
+    const body = await request.json();
+    const studentIds: string[] = Array.isArray(body.studentIds)
+      ? Array.from(
+          new Set<string>(
+            body.studentIds.filter((id: unknown): id is string => typeof id === "string")
+          )
+        )
+      : [];
+    const studentClass = typeof body.studentClass === "string" ? body.studentClass : "";
+
+    if (studentIds.length === 0) {
+      return NextResponse.json({ message: "Select at least one student." }, { status: 400 });
+    }
+
+    if (studentIds.length > 500 || studentIds.some((id) => !mongoose.Types.ObjectId.isValid(id))) {
+      return NextResponse.json({ message: "One or more student selections are invalid." }, { status: 400 });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(studentClass)) {
+      return NextResponse.json({ message: "Please select a valid class." }, { status: 400 });
+    }
+
+    const classExists = await Class.exists({ _id: studentClass });
+    if (!classExists) {
+      return NextResponse.json({ message: "The selected class no longer exists." }, { status: 404 });
+    }
+
+    const result = await Student.updateMany(
+      { _id: { $in: studentIds } },
+      { $set: { studentClass } }
+    );
+
+    return NextResponse.json(
+      {
+        message: `${result.modifiedCount} student(s) assigned to class.`,
+        matchedCount: result.matchedCount,
+        modifiedCount: result.modifiedCount,
+      },
+      { status: 200 }
+    );
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to assign students to class";
+    return NextResponse.json({ message }, { status: 500 });
+  }
+}
+
 // ─── POST create a student ───────────────────────────────────────────
 export async function POST(request: Request) {
   try {
@@ -57,12 +109,34 @@ export async function POST(request: Request) {
     const autoFeeRegistration = body.autoFeeRegistration !== false;
     const currentYear = new Date().getFullYear();
 
+    const duplicateStudent = await Student.findOne({
+      firstName: {
+        $regex: `^${escapeRegex(String(body.firstName || "").trim())}$`,
+        $options: "i",
+      },
+      surname: {
+        $regex: `^${escapeRegex(String(body.surname || "").trim())}$`,
+        $options: "i",
+      },
+      dateOfBirth: body.dateOfBirth,
+    }).lean();
+
+    if (duplicateStudent) {
+      return NextResponse.json(
+        { message: "This student already exists (same name and date of birth)." },
+        { status: 409 }
+      );
+    }
+
     // Map flat p1_ / p2_ fields into embedded guardian sub-documents
     const studentData = {
       firstName: body.firstName,
       secondName: body.secondName,
       surname: body.surname,
       dateOfBirth: body.dateOfBirth,
+      registrationDate: body.registrationDate,
+      enrollmentStartDate: body.enrollmentStartDate,
+      importSource: body.importSource,
       age: body.age,
       gender: body.gender,
       address1: body.address1,
@@ -180,7 +254,9 @@ export async function POST(request: Request) {
         const createdFees = await StudentFees.create({
           studentId: student._id.toString(),
           schoolFeesRegId: selectedPlan._id.toString(),
+          registrationYear: currentYear,
           startDate,
+          registrationDate: body.registrationDate,
           endDate,
           fees: selectedPlan.monthlyFee,
           totalFees,

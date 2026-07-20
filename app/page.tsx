@@ -23,7 +23,8 @@ import { fetchStudentSchoolFees, selectStudentSchoolFees, selectStudentSchoolFee
 import { useDispatch, useSelector } from "react-redux"
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import { useGetStudentsQuery } from '@/lib/features/api/apiSlice'
-import { IStudentFeesSchema } from "@/lib/utils";
+import { getStudentFeeRegistrationYear, IStudentFeesSchema } from "@/lib/utils";
+import { getEffectiveStudentFeeRegistrations, isRegistrationMonthExempt } from "@/lib/fee-calculations";
 
 // Add this function before the Dashboard component
 export default function Dashboard() {
@@ -129,8 +130,9 @@ export default function Dashboard() {
     endOfToday.setHours(23, 59, 59, 999);
 
     const generateAccruedBalance = (studentId: string) => {
-      const fees = studentSchoolFees
-        .filter((fee) => fee.studentId === studentId)
+      const fees = getEffectiveStudentFeeRegistrations(
+        studentSchoolFees.filter((fee) => fee.studentId === studentId)
+      )
         .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
 
       const studentTransactions = transactions.filter((t) => {
@@ -158,11 +160,15 @@ export default function Dashboard() {
           return;
         }
 
-        items.push({ date: startDate.toISOString(), debit: fee.fees, credit: 0 });
+        if (!isRegistrationMonthExempt(fee, startDate)) {
+          items.push({ date: startDate.toISOString(), debit: fee.fees, credit: 0 });
+        }
         const cursor = new Date(startDate);
         cursor.setMonth(cursor.getMonth() + 1);
         while (cursor <= endDate && cursor <= endOfToday) {
-          items.push({ date: cursor.toISOString(), debit: fee.fees, credit: 0 });
+          if (!isRegistrationMonthExempt(fee, cursor)) {
+            items.push({ date: cursor.toISOString(), debit: fee.fees, credit: 0 });
+          }
           cursor.setMonth(cursor.getMonth() + 1);
         }
       });
@@ -214,18 +220,13 @@ export default function Dashboard() {
   const filteredGrocery = filterDataByPeriod(grocery, sortPeriod)
 
   const currentYear = new Date().getFullYear()
-  const registeredStudents = students.filter(student => 
-    transactions.some(transaction => 
-      transaction.studentId === student.$id && 
-      new Date(transaction.paymentDate).getFullYear() === currentYear
-    )
+  const registeredStudentIds = new Set(
+    studentSchoolFees
+      .filter((fee) => getStudentFeeRegistrationYear(fee) === currentYear)
+      .map((fee) => fee.studentId)
   )
-  const unregisteredStudents = students.filter(student => 
-    !transactions.some(transaction => 
-      transaction.studentId === student.$id && 
-      new Date(transaction.paymentDate).getFullYear() === currentYear
-    )
-  )
+  const registeredStudents = students.filter((student) => registeredStudentIds.has(student.$id))
+  const unregisteredStudents = students.filter((student) => !registeredStudentIds.has(student.$id))
 
   const classData = classes.map(cls => ({
     name: cls.name,

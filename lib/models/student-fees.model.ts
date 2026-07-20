@@ -4,7 +4,9 @@ import mongoose, { Schema, Document, models } from "mongoose";
 export interface IStudentFees extends Document {
   studentId: string;
   schoolFeesRegId: string;
+  registrationYear?: number;
   startDate: string;
+  registrationDate?: string;
   endDate: string;
   fees: number;
   totalFees: number;
@@ -18,6 +20,7 @@ export interface IStudentFees extends Document {
   exemptedMonths?: string[];
   competitionWinner?: boolean;
   competitionTitle?: string;
+  specialCaseSource?: "manual" | "sfees-workbook";
   registrationNotes?: string;
 }
 
@@ -25,7 +28,9 @@ const StudentFeesSchema = new Schema<IStudentFees>(
   {
     studentId: { type: String, required: true, index: true },
     schoolFeesRegId: { type: String, required: true, index: true },
+    registrationYear: { type: Number, min: 2000, max: 2100, index: true },
     startDate: { type: String, required: true },
+    registrationDate: { type: String },
     endDate: { type: String, required: true },
     fees: { type: Number, required: true },
     totalFees: { type: Number, required: true },
@@ -47,6 +52,7 @@ const StudentFeesSchema = new Schema<IStudentFees>(
     exemptedMonths: { type: [String], default: [] },
     competitionWinner: { type: Boolean, default: false },
     competitionTitle: { type: String, default: "" },
+    specialCaseSource: { type: String, enum: ["manual", "sfees-workbook"] },
     registrationNotes: { type: String, default: "" },
   },
   { timestamps: true }

@@ -116,7 +116,9 @@ declare type NewStudentParms = {
 
   declare type NewClassParms = {
     name: string;
-    age: string;
+    ageStart: number;
+    ageEnd: number;
+    ageUnit: "months" | "years";
     teacherId: string;
     teacherName: string;
   }
@@ -200,6 +202,7 @@ declare type NewStudentParms = {
   declare type StudentReg = {
     studentId: string;
     schoolFeesRegId: string;
+    registrationYear: number;
     startDate: string;
     endDate: string;
     fees: number;
@@ -256,6 +259,7 @@ declare type NewStudentParms = {
     $id: string;
     studentId: string;
     schoolFeesRegId: string;
+    registrationYear: number;
     startDate: string;
     endDate: string;
     fees: number;

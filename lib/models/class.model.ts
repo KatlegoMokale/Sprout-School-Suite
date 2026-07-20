@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document, models } from "mongoose";
 
-// ─── Class (with fees) ───────────────────────────────────────────────
+// ─── Class ───────────────────────────────────────────────────────────
 export interface IClass extends Document {
   name: string;
   ageStart: number;
@@ -8,7 +8,7 @@ export interface IClass extends Document {
   ageUnit: "months" | "years";
   teacherId: string;
   teacherName: string;
-  monthlyFee: number;
+  monthlyFee?: number;
 }
 
 const ClassSchema = new Schema<IClass>(
@@ -19,7 +19,7 @@ const ClassSchema = new Schema<IClass>(
     ageUnit: { type: String, enum: ["months", "years"], required: true },
     teacherId: { type: String, required: true },
     teacherName: { type: String, required: true },
-    monthlyFee: { type: Number, required: true, min: 0 },
+    monthlyFee: { type: Number, default: 0, select: false },
   },
   { timestamps: true }
 );

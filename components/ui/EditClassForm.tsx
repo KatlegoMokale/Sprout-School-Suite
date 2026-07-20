@@ -11,12 +11,18 @@ import { toast } from "@/hooks/use-toast"
 import { useRouter } from "next/navigation"
 import { ChevronLeft } from "lucide-react"
 import Link from "next/link"
+import { Select1, SelectContent, SelectItem, SelectTrigger, SelectValue1 } from "@/components/ui/select"
 
 const formSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  age: z.string().min(1, "Age is required"),
+  ageStart: z.number().min(0).max(12),
+  ageEnd: z.number().min(0).max(12),
+  ageUnit: z.enum(["months", "years"]),
   teacherId: z.string().min(1, "Teacher ID is required"),
   teacherName: z.string().min(1, "Teacher name is required"),
+}).refine((value) => value.ageEnd >= value.ageStart, {
+  message: "Ending age must be equal to or greater than starting age",
+  path: ["ageEnd"],
 })
 
 export default function EditClassForm({ params }: { params: { id: string } }) {
@@ -28,7 +34,9 @@ export default function EditClassForm({ params }: { params: { id: string } }) {
     resolver: zodResolver(formSchema),
     defaultValues: {
       name: "",
-      age: "",
+      ageStart: 0,
+      ageEnd: 0,
+      ageUnit: "years",
       teacherId: "",
       teacherName: "",
     },
@@ -40,12 +48,13 @@ export default function EditClassForm({ params }: { params: { id: string } }) {
       try {
         const response = await fetch(`/api/class/${params.id}`)
         if (!response.ok) throw new Error("Failed to fetch class")
-        const data = await response.json()
-        const classData = data.class1
+        const classData = await response.json()
 
         form.reset({
           name: classData.name,
-          age: classData.age,
+          ageStart: classData.ageStart,
+          ageEnd: classData.ageEnd,
+          ageUnit: classData.ageUnit,
           teacherId: classData.teacherId,
           teacherName: classData.teacherName,
         })
@@ -71,7 +80,10 @@ export default function EditClassForm({ params }: { params: { id: string } }) {
         body: JSON.stringify(data),
       })
 
-      if (!response.ok) throw new Error("Failed to update class")
+      if (!response.ok) {
+        const responseBody = await response.json().catch(() => ({}))
+        throw new Error(responseBody.message || "Failed to update class")
+      }
 
       toast({
         title: "Success",
@@ -80,10 +92,11 @@ export default function EditClassForm({ params }: { params: { id: string } }) {
       router.push("/manage-school")
     } catch (error) {
       console.error("Error updating class:", error)
-      setError("Failed to update class")
+      const message = error instanceof Error ? error.message : "Failed to update class"
+      setError(message)
       toast({
         title: "Error",
-        description: "Failed to update class",
+        description: message,
         variant: "destructive",
       })
     } finally {
@@ -121,10 +134,30 @@ export default function EditClassForm({ params }: { params: { id: string } }) {
             />
             <CustomInput
               control={form.control}
-              name="age"
-              label="Age Group"
-              placeholder="Enter age group"
+              name="ageStart"
+              type="number"
+              label="Starting Age"
+              placeholder="Enter starting age"
             />
+            <CustomInput
+              control={form.control}
+              name="ageEnd"
+              type="number"
+              label="Ending Age"
+              placeholder="Enter ending age"
+            />
+            <Select1
+              value={form.watch("ageUnit")}
+              onValueChange={(value) => form.setValue("ageUnit", value as "months" | "years", { shouldValidate: true })}
+            >
+              <SelectTrigger>
+                <SelectValue1 placeholder="Select age unit" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="months">Months</SelectItem>
+                <SelectItem value="years">Years</SelectItem>
+              </SelectContent>
+            </Select1>
             <CustomInput
               control={form.control}
               name="teacherId"
@@ -145,4 +178,4 @@ export default function EditClassForm({ params }: { params: { id: string } }) {
       </div>
     </div>
   )
-} 
+}

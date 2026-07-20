@@ -34,6 +34,7 @@ import {
 import { Progress } from "@/components/ui/progress"
 
 interface ParsedStudent {
+  registrationDate: string
   firstName: string
   secondName: string
   surname: string
@@ -239,6 +240,7 @@ function parseCSV(csvText: string): ParsedStudent[] {
         const age = calculateAge(dob)
 
         return {
+          registrationDate: "",
           firstName,
           secondName,
           surname,
@@ -285,6 +287,7 @@ function parseCSV(csvText: string): ParsedStudent[] {
       const idPassport = columns[24] || ""
 
       return {
+        registrationDate: parseDate(columns[0] || ""),
         firstName,
         secondName,
         surname,
@@ -302,7 +305,7 @@ function parseCSV(csvText: string): ParsedStudent[] {
         p1_whatsapp: columns[13] || "",
         p1_email: columns[14] || "",
         p1_address1: columns[15] || "",
-        p1_idNumber: idPassport,
+        p1_idNumber: "",
         p2_relationship: columns[16] || "",
         p2_firstName: p2Name.firstName,
         p2_surname: p2Name.surname,
@@ -413,6 +416,8 @@ export default function CsvStudentImport({ onImportComplete }: CsvStudentImportP
           secondName: student.secondName,
           surname: student.surname,
           dateOfBirth: student.dateOfBirth,
+          registrationDate: student.registrationDate,
+          importSource: "Google Forms registration CSV",
           age: student.age,
           gender: student.gender,
           address1: student.address1,
@@ -594,6 +599,7 @@ export default function CsvStudentImport({ onImportComplete }: CsvStudentImportP
                       <TableHead>Name</TableHead>
                       <TableHead>Surname</TableHead>
                       <TableHead>DOB</TableHead>
+                      <TableHead>Form Date</TableHead>
                       <TableHead>Gender</TableHead>
                       <TableHead>Parent 1</TableHead>
                       <TableHead>Contact</TableHead>
@@ -611,6 +617,7 @@ export default function CsvStudentImport({ onImportComplete }: CsvStudentImportP
                         </TableCell>
                         <TableCell>{student.surname}</TableCell>
                         <TableCell>{student.dateOfBirth}</TableCell>
+                        <TableCell>{student.registrationDate || "-"}</TableCell>
                         <TableCell>{student.gender}</TableCell>
                         <TableCell>
                           {student.p1_firstName} {student.p1_surname}

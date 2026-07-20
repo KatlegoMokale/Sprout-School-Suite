@@ -1,5 +1,6 @@
 import connectToDatabase from "@/lib/mongodb";
 import Class from "@/lib/models/class.model";
+import { classFormSchema } from "@/lib/utils";
 import { NextResponse } from "next/server";
 
 export async function GET(
@@ -35,8 +36,16 @@ export async function PUT(
     await connectToDatabase();
     const { id } = await params;
     const body = await request.json();
+    const validation = classFormSchema().safeParse(body);
 
-    const classDoc = await Class.findByIdAndUpdate(id, body, {
+    if (!validation.success) {
+      return NextResponse.json(
+        { message: validation.error.issues[0]?.message || "Invalid class details" },
+        { status: 400 }
+      );
+    }
+
+    const classDoc = await Class.findByIdAndUpdate(id, validation.data, {
       returnDocument: 'after',
       runValidators: true,
     }).lean();

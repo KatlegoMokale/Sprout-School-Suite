@@ -95,25 +95,18 @@ import { parseStringify } from "../utils";
 
 
 export const newClass = async (classData: NewClassParms) => {
-  console.log("class", classData);
-  try {
-      const response = await fetch(`${getBaseUrl()}/api/class`, {
-          method: "POST",
-          headers: {
-              "Content-Type": "application/json",
-          },
-          body: JSON.stringify(classData),
-      });
-      console.log("Response", response);
-      if (response.ok) {
-          console.log("Class added successfully!");
-        } else {
-          console.error("Class submission failed.");
-          throw new Error("Class submission failed.");
-        }
-  } catch (error) {
-     console.log(error);
+  const response = await fetch(`${getBaseUrl()}/api/class`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(classData),
+  });
+  const responseBody = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(responseBody.message || "Class submission failed.");
   }
+
+  return responseBody;
 }
 
 export const newStuff = async (stuffData: NewStuffParams) => {
@@ -518,30 +511,18 @@ export const updateClass = async (
   classData: NewClassParms,
   id: string
 ) => {
-  const {
-    name,
-    age,
-    teacherId,
-    teacherName
-  } = classData;
+  const response = await fetch(`${getBaseUrl()}/api/class/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(classData),
+  });
+  const responseBody = await response.json().catch(() => ({}));
 
-  try {
-    const response = await fetch(`${getBaseUrl()}/api/class/${id}`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(classData),
-    });
-    console.log("//////////////////////2" + response.body);
-    if (response.ok) {
-      console.log("Class updated successfully!");
-    } else {
-      throw new Error("Class update failed.");
-    }
-  } catch (error) {
-    console.log(error);
+  if (!response.ok) {
+    throw new Error(responseBody.message || "Class update failed.");
   }
+
+  return responseBody;
 };
 
 export const updateStuff = async (

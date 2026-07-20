@@ -60,7 +60,9 @@ const Classes = () => {
     resolver: zodResolver(newClassFormSchema),
     defaultValues: {
       name: "",
-      age: "",
+      ageStart: 0,
+      ageEnd: 0,
+      ageUnit: "years",
       teacherId: "",
       teacherName: "",
     },
@@ -87,26 +89,22 @@ const Classes = () => {
     fetchTeachers();
   }, []);
 
-  useEffect(() => {
-    const subscription = form.watch((value, { name }) => {
-      if (name === "teacherName") {
-        const selectedTeacher = teachers?.find(
-          (teacher) => teacher.$id === value.teacherName
-        );
-        if (selectedTeacher) {
-          form.setValue("teacherId", selectedTeacher.$id);
-          form.setValue(
-            "teacherName",
-            `${selectedTeacher.firstName} ${selectedTeacher.surname}`
-          );
-        }
-      }
-    });
-    return () => subscription.unsubscribe();
-  }, [form, teachers]);
-
   const handleTeacherChange = (value: string) => {
-    form.setValue('teacherName', value)
+    const selectedTeacher = teachers?.find((teacher) => teacher.$id === value);
+    if (!selectedTeacher) return;
+    form.setValue("teacherId", selectedTeacher.$id, { shouldValidate: true });
+    form.setValue(
+      "teacherName",
+      `${selectedTeacher.firstName} ${selectedTeacher.surname}`,
+      { shouldValidate: true }
+    );
+  };
+
+  const handleAgeChange = (value: string) => {
+    const [ageStart, ageEnd, ageUnit] = value.split(":");
+    form.setValue("ageStart", Number(ageStart), { shouldValidate: true });
+    form.setValue("ageEnd", Number(ageEnd), { shouldValidate: true });
+    form.setValue("ageUnit", ageUnit as "months" | "years", { shouldValidate: true });
   };
 
   const handleConfirmAddClass = async () => {
@@ -123,10 +121,11 @@ const Classes = () => {
       setIsContinueOpen(true);
     } catch (error) {
       console.error("Error adding class:", error);
-      setError("Error adding class. Please try again.");
+      const message = error instanceof Error ? error.message : "Error adding class. Please try again.";
+      setError(message);
       toast({
         title: "Error",
-        description: "Failed to add class. Please try again.",
+        description: message,
         variant: "destructive",
       });
     } finally {
@@ -209,63 +208,63 @@ const Classes = () => {
                 <div className="text-md font-semibold text-gray-600 mb-2">
                   Class Age
                 </div>
-                <Select1 onValueChange={(value) => form.setValue('age', value)}>
+                <Select1 onValueChange={handleAgeChange}>
                   <SelectTrigger className="w-full">
                     <SelectValue1 placeholder="Select Age Group" />
                   </SelectTrigger>
                   <SelectContent className="bg-white gap-2 rounded-lg">
                     <SelectItem
                       className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="3-12 months"
+                      value="3:12:months"
                     >
                       3-12 months
                     </SelectItem>
                     <SelectItem
                       className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="1 Year"
+                      value="1:1:years"
                     >
                       1 Year
                     </SelectItem>
                     <SelectItem
                       className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="2 Years"
+                      value="2:2:years"
                     >
                       2 Years
                     </SelectItem>
                     <SelectItem
                       className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="3 Years"
+                      value="3:3:years"
                     >
                       3 Years
                     </SelectItem>
                     <SelectItem
                       className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="4 Years"
+                      value="4:4:years"
                     >
                       4 Years
                     </SelectItem>
                     <SelectItem
                       className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="5 Years"
+                      value="5:5:years"
                     >
                       5 Years
                     </SelectItem>
                     <SelectItem
                       className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="6 Years"
+                      value="6:6:years"
                     >
                       6 Years
                     </SelectItem>
                     <SelectItem
                       className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="7 Years+"
+                      value="7:12:years"
                     >
                       7 Years+
                     </SelectItem>
                   </SelectContent>
                 </Select1>
               </div>
-              
+
               <div className="text-md font-semibold text-gray-600">
                 Select Teacher
               </div>

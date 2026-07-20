@@ -29,6 +29,18 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error: unknown) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === 11000
+    ) {
+      return NextResponse.json(
+        { message: "A staff member with this email already exists" },
+        { status: 409 }
+      );
+    }
+
     const message =
       error instanceof Error ? error.message : "Failed to create staff";
     return NextResponse.json({ message }, { status: 500 });

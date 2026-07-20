@@ -9,6 +9,8 @@ import { jsPDF } from "jspdf";
 import "jspdf-autotable";
 import Link from 'next/link';
 import { ChevronLeft, FileText } from 'lucide-react';
+import { isRegistrationMonthExempt } from '@/lib/fee-calculations';
+import { getEffectiveStudentFeeRegistrations } from '@/lib/fee-calculations';
 
 // Moved helper functions outside component
 const isLeapYear = (year: number): boolean => {
@@ -35,10 +37,12 @@ const generateStatementItems = (transactions: ITransactions[], fees: IStudentFee
   const currentDate = new Date();
 
   // Sort fees by startDate
-  fees.sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
+  const effectiveFees = getEffectiveStudentFeeRegistrations(fees).sort(
+    (a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime()
+  );
 
   // Process fees and transactions
-  for (const fee of fees) {
+  for (const fee of effectiveFees) {
     const startDate = new Date(fee.startDate);
     const endDate = new Date(fee.endDate);
 
@@ -79,14 +83,16 @@ const generateStatementItems = (transactions: ITransactions[], fees: IStudentFee
       }
 
       // Add first monthly fee on startDate
-      balance += fee.fees;
-      items.push({
-        date: startDate.toISOString(),
-        description: `Monthly Fee - ${startDate.toLocaleString('default', { month: 'long' })}`,
-        debit: fee.fees,
-        credit: 0,
-        balance: balance
-      });
+      if (!isRegistrationMonthExempt(fee, startDate)) {
+        balance += fee.fees;
+        items.push({
+          date: startDate.toISOString(),
+          description: `Monthly Fee - ${startDate.toLocaleString('default', { month: 'long' })}`,
+          debit: fee.fees,
+          credit: 0,
+          balance: balance
+        });
+      }
 
       let currentDate = new Date(startDate);
       currentDate.setMonth(currentDate.getMonth() + 1); // Move to next month for subsequent fees
@@ -96,14 +102,16 @@ const generateStatementItems = (transactions: ITransactions[], fees: IStudentFee
         const feeDate = adjustPaymentDate(currentDate.getFullYear(), currentDate.getMonth() - 1, fee.paymentDate);
         
         // Add monthly fee
-        balance += fee.fees;
-        items.push({
-          date: feeDate.toISOString(),
-          description: `Monthly Fee - ${currentDate.toLocaleString('default', { month: 'long' })}`,
-          debit: fee.fees,
-          credit: 0,
-          balance: balance
-        });
+        if (!isRegistrationMonthExempt(fee, currentDate)) {
+          balance += fee.fees;
+          items.push({
+            date: feeDate.toISOString(),
+            description: `Monthly Fee - ${currentDate.toLocaleString('default', { month: 'long' })}`,
+            debit: fee.fees,
+            credit: 0,
+            balance: balance
+          });
+        }
 
         currentDate.setMonth(currentDate.getMonth() + 1);
       }

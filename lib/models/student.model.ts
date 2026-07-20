@@ -44,6 +44,9 @@ export interface IStudent extends Document {
   secondName?: string;
   surname: string;
   dateOfBirth: string;
+  registrationDate?: string;
+  enrollmentStartDate?: string;
+  importSource?: string;
   age: string;
   gender: string;
   address1: string;
@@ -69,6 +72,9 @@ const StudentSchema = new Schema<IStudent>(
     secondName: { type: String },
     surname: { type: String, required: true },
     dateOfBirth: { type: String, required: true },
+    registrationDate: { type: String },
+    enrollmentStartDate: { type: String },
+    importSource: { type: String },
     age: { type: String },
     gender: { type: String, required: true },
     address1: { type: String, required: true },

@@ -1,5 +1,6 @@
 import connectToDatabase from "@/lib/mongodb";
 import StudentFees from "@/lib/models/student-fees.model";
+import Student from "@/lib/models/student.model";
 import { NextResponse } from "next/server";
 
 export async function GET(
@@ -75,8 +76,17 @@ export async function DELETE(
       );
     }
 
+    const remainingRegistrations = await StudentFees.find({ studentId: fees.studentId })
+      .select({ balance: 1 })
+      .lean();
+    const remainingBalance = remainingRegistrations.reduce(
+      (total, registration) => total + Number(registration.balance || 0),
+      0
+    );
+    await Student.findByIdAndUpdate(fees.studentId, { balance: remainingBalance });
+
     return NextResponse.json(
-      { message: "Student fees deleted successfully" },
+      { message: "Registration deleted successfully", balance: remainingBalance },
       { status: 200 }
     );
   } catch (error) {

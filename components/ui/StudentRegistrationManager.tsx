@@ -14,8 +14,10 @@ import {
   SelectTrigger,
   SelectValue1,
 } from "@/components/ui/select"
-import { IStudent, IStudentFeesSchema } from "@/lib/utils"
+import { getStudentFeeRegistrationYear, IStudent, IStudentFeesSchema } from "@/lib/utils"
 import { toast } from "@/hooks/use-toast"
+import { calculateRegistrationBudget, normalizeExemptedMonths } from "@/lib/fee-calculations"
+import type { ISchoolFees } from "@/lib/utils"
 
 interface StudentRegistrationManagerProps {
   student: IStudent | null
@@ -23,6 +25,8 @@ interface StudentRegistrationManagerProps {
 }
 
 interface RegistrationFormState {
+  registrationYear: number
+  registrationDate: string
   startDate: string
   endDate: string
   fees: number
@@ -41,6 +45,8 @@ interface RegistrationFormState {
 }
 
 const defaultFormState: RegistrationFormState = {
+  registrationYear: new Date().getFullYear(),
+  registrationDate: "",
   startDate: "",
   endDate: "",
   fees: 0,
@@ -63,10 +69,12 @@ export default function StudentRegistrationManager({
   onSaved,
 }: StudentRegistrationManagerProps) {
   const [registrations, setRegistrations] = useState<IStudentFeesSchema[]>([])
+  const [plans, setPlans] = useState<ISchoolFees[]>([])
   const [selectedRegistrationId, setSelectedRegistrationId] = useState("")
   const [form, setForm] = useState<RegistrationFormState>(defaultFormState)
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   const selectedRegistration = useMemo(
     () => registrations.find((item) => item.$id === selectedRegistrationId),
@@ -75,6 +83,8 @@ export default function StudentRegistrationManager({
 
   const setFormFromRegistration = (registration: IStudentFeesSchema) => {
     setForm({
+      registrationYear: getStudentFeeRegistrationYear(registration),
+      registrationDate: registration.registrationDate || "",
       startDate: registration.startDate || "",
       endDate: registration.endDate || "",
       fees: registration.fees || 0,
@@ -104,10 +114,14 @@ export default function StudentRegistrationManager({
 
       setIsLoading(true)
       try {
-        const response = await fetch("/api/student-fees")
-        if (!response.ok) throw new Error("Failed to load student registrations")
+        const [response, plansResponse] = await Promise.all([
+          fetch("/api/student-fees"),
+          fetch("/api/school-fees"),
+        ])
+        if (!response.ok || !plansResponse.ok) throw new Error("Failed to load student registrations")
 
         const data = (await response.json()) as IStudentFeesSchema[]
+        setPlans((await plansResponse.json()) as ISchoolFees[])
         const byStudent = data.filter((item) => item.studentId === student.$id)
 
         setRegistrations(byStudent)
@@ -166,39 +180,32 @@ export default function StudentRegistrationManager({
       return
     }
 
-    let billingUnits = monthsCount
-    if (form.paymentFrequency === "quarterly") billingUnits = Math.ceil(monthsCount / 3)
-    if (form.paymentFrequency === "yearly") billingUnits = Math.ceil(monthsCount / 12)
-
-    const baseTotal = Math.max(0, Number(form.fees) || 0) * billingUnits
-
-    let calculatedTotal = baseTotal
-    if (form.fullExemption || form.competitionWinner) {
-      calculatedTotal = 0
-    } else {
-      const exemptedMonthsCount = form.exemptedMonthsText
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean).length
-
-      const monthRate =
-        form.paymentFrequency === "monthly"
-          ? form.fees
-          : form.paymentFrequency === "quarterly"
-          ? form.fees / 3
-          : form.fees / 12
-
-      const exemptionAmount = Math.max(0, monthRate * exemptedMonthsCount)
-      calculatedTotal = Math.max(0, calculatedTotal - exemptionAmount)
-
-      if (form.discountType === "percentage") {
-        calculatedTotal = Math.max(0, calculatedTotal - calculatedTotal * ((Number(form.discountValue) || 0) / 100))
-      } else if (form.discountType === "amount") {
-        calculatedTotal = Math.max(0, calculatedTotal - (Number(form.discountValue) || 0))
-      }
+    if (!selectedRegistration) return
+    const plan = plans.find((item) => item.$id === selectedRegistration.schoolFeesRegId)
+    if (!plan) {
+      toast({
+        title: "Missing Fee Plan",
+        description: "The registration fee plan could not be found.",
+        variant: "destructive",
+      })
+      return
     }
 
-    const roundedTotal = Number(calculatedTotal.toFixed(2))
+    const calculation = calculateRegistrationBudget(
+      {
+        ...selectedRegistration,
+        startDate: form.startDate,
+        endDate: form.endDate,
+        fees: Number(form.fees) || 0,
+        discountType: form.discountType,
+        discountValue: Number(form.discountValue) || 0,
+        fullExemption: form.fullExemption,
+        competitionWinner: form.competitionWinner,
+        exemptedMonths: normalizeExemptedMonths(form.exemptedMonthsText.split(",")),
+      },
+      plan
+    )
+    const roundedTotal = calculation.totalFees
     let calculatedPaid = Number(form.paidAmount) || 0
 
     if (calculatedPaid <= 0 && (Number(form.balance) || 0) > 0) {
@@ -239,6 +246,8 @@ export default function StudentRegistrationManager({
         .filter(Boolean)
 
       const payload = {
+        registrationYear: Number(form.registrationYear),
+        registrationDate: form.registrationDate,
         startDate: form.startDate,
         endDate: form.endDate,
         fees: Number(form.fees) || 0,
@@ -253,6 +262,10 @@ export default function StudentRegistrationManager({
         exemptedMonths,
         competitionWinner: Boolean(form.competitionWinner),
         competitionTitle: form.competitionTitle.trim(),
+        specialCaseSource:
+          form.competitionWinner || form.fullExemption || exemptedMonths.length > 0
+            ? ("manual" as const)
+            : undefined,
         registrationNotes: form.registrationNotes.trim(),
       }
 
@@ -367,6 +380,51 @@ export default function StudentRegistrationManager({
     }
   }
 
+  const handleDeleteRegistration = async () => {
+    if (!selectedRegistrationId || !selectedRegistration) return
+
+    const registrationYear = getStudentFeeRegistrationYear(selectedRegistration)
+    const confirmed = window.confirm(
+      `Delete this ${registrationYear} registration for ${student?.firstName} ${student?.surname}? Payment transactions will remain available.`
+    )
+    if (!confirmed) return
+
+    setIsDeleting(true)
+    try {
+      const response = await fetch(`/api/student-fees/${selectedRegistrationId}`, {
+        method: "DELETE",
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error(result?.message || "Failed to delete registration")
+      }
+
+      const remaining = registrations.filter((item) => item.$id !== selectedRegistrationId)
+      setRegistrations(remaining)
+      if (remaining.length > 0) {
+        setSelectedRegistrationId(remaining[0].$id)
+        setFormFromRegistration(remaining[0])
+      } else {
+        setSelectedRegistrationId("")
+        setForm(defaultFormState)
+      }
+
+      await onSaved?.()
+      toast({
+        title: "Registration Deleted",
+        description: `${registrationYear} registration was removed and the student balance was recalculated.`,
+      })
+    } catch (error) {
+      toast({
+        title: "Delete Failed",
+        description: error instanceof Error ? error.message : "Could not delete registration.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsDeleting(false)
+    }
+  }
+
   return (
     <DialogContent className="w-[92vw] min-w-0 max-w-3xl max-h-[85vh]">
       <DialogHeader>
@@ -398,7 +456,14 @@ export default function StudentRegistrationManager({
                 ) : (
                   registrations.map((registration) => (
                     <SelectItem key={registration.$id} value={registration.$id}>
-                      {registration.startDate} to {registration.endDate} ({registration.paymentFrequency})
+                      {getStudentFeeRegistrationYear(registration)}: {registration.startDate} to {registration.endDate}
+                      {registration.competitionWinner
+                        ? " • Competition winner"
+                        : registration.fullExemption
+                        ? " • Full exemption"
+                        : registration.exemptedMonths?.length
+                        ? ` • ${registration.exemptedMonths.length} exempted month(s)`
+                        : ` • ${registration.paymentFrequency}`}
                     </SelectItem>
                   ))
                 )}
@@ -407,6 +472,26 @@ export default function StudentRegistrationManager({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Registration Year</Label>
+              <Input
+                type="number"
+                min={2000}
+                max={2100}
+                value={form.registrationYear}
+                onChange={(e) => setForm((prev) => ({ ...prev, registrationYear: Number(e.target.value) }))}
+                disabled={!selectedRegistrationId}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Registration Payment Date</Label>
+              <Input
+                type="date"
+                value={form.registrationDate}
+                onChange={(e) => setForm((prev) => ({ ...prev, registrationDate: e.target.value }))}
+                disabled={!selectedRegistrationId}
+              />
+            </div>
             <div className="space-y-2">
               <Label>Start Date</Label>
               <Input
@@ -538,7 +623,9 @@ export default function StudentRegistrationManager({
                 onCheckedChange={(checked) => setForm((prev) => ({ ...prev, fullExemption: Boolean(checked) }))}
                 disabled={!selectedRegistrationId}
               />
-              <Label htmlFor="fullExemption">Full Exemption (whole period)</Label>
+              <Label htmlFor="fullExemption">
+                Full school-fee exemption (registration fee remains payable)
+              </Label>
             </div>
             <div className="space-y-2">
               <Label>Specific Exemption Months</Label>
@@ -560,7 +647,9 @@ export default function StudentRegistrationManager({
                 onCheckedChange={(checked) => setForm((prev) => ({ ...prev, competitionWinner: Boolean(checked) }))}
                 disabled={!selectedRegistrationId}
               />
-              <Label htmlFor="competitionWinner">Competition Winner (free school fees)</Label>
+              <Label htmlFor="competitionWinner">
+                Competition winner (registration fee only)
+              </Label>
             </div>
             <div className="space-y-2">
               <Label>Competition Notes</Label>
@@ -585,6 +674,13 @@ export default function StudentRegistrationManager({
           </div>
 
           <div className="flex justify-end gap-2">
+            <Button
+              variant="destructive"
+              onClick={handleDeleteRegistration}
+              disabled={!selectedRegistrationId || isSaving || isDeleting}
+            >
+              {isDeleting ? "Deleting..." : "Delete Registration"}
+            </Button>
             <Button variant="outline" onClick={handleCalculate} disabled={!selectedRegistrationId}>
               Calculate Fees
             </Button>

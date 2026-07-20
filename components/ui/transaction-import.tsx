@@ -33,6 +33,7 @@ import {
 } from "lucide-react"
 import { Progress } from "@/components/ui/progress"
 import { toast } from "@/hooks/use-toast"
+import { readSheet, type SheetData, type CellValue } from "read-excel-file/browser"
 
 interface ParsedTransaction {
   firstName: string
@@ -42,6 +43,24 @@ interface ParsedTransaction {
   paymentMethod: string
   paymentDate: string
   transactionType: "registration" | "re-registration" | "school-fees"
+  sourceFullName?: string
+  dateOfBirth?: string
+  importSource?: "sfees-workbook"
+  importYear?: number
+  importPeriod?: string
+}
+
+interface ParsedRegistrationUpdate {
+  firstName: string
+  surname: string
+  sourceFullName: string
+  dateOfBirth: string
+  registrationDate: string
+  enrollmentStartDate: string
+  registrationYear: number
+  competitionWinner: boolean
+  fullExemption: boolean
+  exemptedMonths: string[]
 }
 
 interface ParsedStatusMarker {
@@ -63,15 +82,23 @@ type Delimiter = ";" | ","
 interface ParseCSVOutput {
   transactions: ParsedTransaction[]
   markers: ParsedStatusMarker[]
+  registrationUpdates: ParsedRegistrationUpdate[]
 }
 
-export default function TransactionImport({ students }: { students: any[] }) {
+interface TransactionImportProps {
+  students: any[]
+  onImportComplete?: () => Promise<void> | void
+}
+
+export default function TransactionImport({ students, onImportComplete }: TransactionImportProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [delimiter, setDelimiter] = useState<Delimiter>(";")
+  const [selectedImportYear, setSelectedImportYear] = useState(new Date().getFullYear())
   const [importResults, setImportResults] = useState<ImportResult[]>([])
   const [pendingTransactions, setPendingTransactions] = useState<ParsedTransaction[]>([])
   const [pendingMarkers, setPendingMarkers] = useState<ParsedStatusMarker[]>([])
+  const [pendingRegistrationUpdates, setPendingRegistrationUpdates] = useState<ParsedRegistrationUpdate[]>([])
   const [mode, setMode] = useState<"idle" | "preview" | "imported">("idle")
   const [isLoading, setIsLoading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
@@ -162,11 +189,169 @@ export default function TransactionImport({ students }: { students: any[] }) {
     return dateMatch ? normalizeDate(dateMatch[1]) : ""
   }
 
+  const formatDate = (value: CellValue | null): string => {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      const year = value.getFullYear()
+      const month = String(value.getMonth() + 1).padStart(2, "0")
+      const day = String(value.getDate()).padStart(2, "0")
+      return `${year}-${month}-${day}`
+    }
+
+    return normalizeDate(String(value ?? ""))
+  }
+
+  const normalizeIdentity = (value: string) =>
+    value
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .replace(/\s+/g, " ")
+
+  const parseSFeesWorkbook = (rows: SheetData, importYear: number): ParseCSVOutput => {
+    const transactions: ParsedTransaction[] = []
+    const markers: ParsedStatusMarker[] = []
+    const registrationUpdates: ParsedRegistrationUpdate[] = []
+    const headerRowIndex = rows.findIndex((row) => {
+      const headers = row.map((cell) => String(cell ?? "").trim().toUpperCase())
+      return headers.includes("SURNAME") && headers.includes("NAMES") && headers.some((header) => header.includes("REG"))
+    })
+
+    if (headerRowIndex < 0) {
+      throw new Error('The "SFees" worksheet does not contain the expected SURNAME, NAMES and REG-FEE columns.')
+    }
+
+    const headers = rows[headerRowIndex].map((cell) => String(cell ?? "").trim().toUpperCase())
+    const surnameIndex = headers.indexOf("SURNAME")
+    const namesIndex = headers.indexOf("NAMES")
+    const dobIndex = headers.findIndex((header) => header === "D.O.B" || header.includes("DATE OF BIRTH"))
+    const registrationIndex = headers.findIndex((header) => header.includes("REG"))
+    const monthIndexes = headers
+      .map((header, index) => ({ header, index }))
+      .filter(({ header }) => ["JAN", "FEB", "MAR", "APR", "MAY", "JUNE", "JULY", "AUGUST", "SEPT", "OCT", "NOV", "DEC"].includes(header))
+    const monthNumberByHeader: Record<string, number> = {
+      JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUNE: 6,
+      JULY: 7, AUGUST: 8, SEPT: 9, OCT: 10, NOV: 11, DEC: 12,
+    }
+    const monthNameByHeader: Record<string, string> = {
+      JAN: "January", FEB: "February", MAR: "March", APR: "April",
+      MAY: "May", JUNE: "June", JULY: "July", AUGUST: "August",
+      SEPT: "September", OCT: "October", NOV: "November", DEC: "December",
+    }
+    const noteMonthNumbers: Record<string, number> = {
+      JAN: 1, JANUARY: 1, FEB: 2, FEBRUARY: 2, MAR: 3, MARCH: 3,
+      APR: 4, APRIL: 4, MAY: 5, JUN: 6, JUNE: 6, JUL: 7, JULY: 7,
+      AUG: 8, AUGUST: 8, SEP: 9, SEPT: 9, SEPTEMBER: 9, OCT: 10,
+      OCTOBER: 10, NOV: 11, NOVEMBER: 11, DEC: 12, DECEMBER: 12,
+    }
+
+    for (const row of rows.slice(headerRowIndex + 1)) {
+      const surname = String(row[surnameIndex] ?? "").trim()
+      const names = String(row[namesIndex] ?? "").trim()
+      if (!surname || !names) continue
+
+      const firstName = names.split(/\s+/)[0]
+      const sourceFullName = `${names} ${surname}`.trim()
+      const dateOfBirth = dobIndex >= 0 ? formatDate(row[dobIndex]) : ""
+      const registrationCell = String(row[registrationIndex] ?? "").trim()
+      const registrationDate = parseCellDate(registrationCell)
+      const registrationAmount = parseAmount(registrationCell)
+      let enrollmentStartDate = ""
+      let competitionWinner = false
+      let fullExemption = false
+      const exemptedMonths: string[] = []
+
+      for (const { header, index } of monthIndexes) {
+        const cell = String(row[index] ?? "").trim()
+        if (!cell) continue
+
+        const amount = parseAmount(cell)
+        const paymentDate = parseCellDate(cell)
+        const upperCell = cell.toUpperCase()
+        const startNote = cell.toUpperCase().match(/START\s+([A-Z]+)(?:\s+(\d{1,2}))?/)
+
+        if (upperCell.includes("COMPETITION") || upperCell.includes("COPMPETITION")) {
+          competitionWinner = true
+        }
+        if (upperCell.includes("EXEMPT")) {
+          exemptedMonths.push(monthNameByHeader[header])
+          if (upperCell.includes("FULL YEAR") || upperCell.includes("WHOLE YEAR")) {
+            fullExemption = true
+          }
+        }
+
+        if (!enrollmentStartDate && startNote) {
+          const month = noteMonthNumbers[startNote[1]] || monthNumberByHeader[header]
+          const day = Math.min(31, Math.max(1, Number(startNote[2]) || 1))
+          enrollmentStartDate = `${importYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+        }
+
+        if (amount > 0 && paymentDate) {
+          if (!enrollmentStartDate) {
+            const month = monthNumberByHeader[header]
+            enrollmentStartDate = `${importYear}-${String(month).padStart(2, "0")}-01`
+          }
+          transactions.push({
+            firstName,
+            surname,
+            sourceFullName,
+            dateOfBirth,
+            amount,
+            paymentMethod: "SFees workbook import",
+            paymentDate,
+            transactionType: "school-fees",
+            importSource: "sfees-workbook",
+            importYear,
+            importPeriod: String(monthNumberByHeader[header]),
+          })
+        } else if (amount > 0 && !paymentDate) {
+          markers.push({ firstName, surname, message: `Skipped ${header} amount because no payment date was present.` })
+        }
+      }
+
+      if (registrationAmount > 0 && registrationDate) {
+        transactions.push({
+          firstName,
+          surname,
+          sourceFullName,
+          dateOfBirth,
+          amount: registrationAmount,
+          paymentMethod: "SFees workbook import",
+          paymentDate: registrationDate,
+          transactionType: "registration",
+          importSource: "sfees-workbook",
+          importYear,
+          importPeriod: "REGISTRATION",
+        })
+      } else if (registrationAmount > 0 && !registrationDate) {
+        markers.push({ firstName, surname, message: "Skipped registration amount because no payment date was present." })
+      }
+
+      if (registrationDate || enrollmentStartDate || competitionWinner || fullExemption || exemptedMonths.length > 0) {
+        registrationUpdates.push({
+          firstName,
+          surname,
+          sourceFullName,
+          dateOfBirth,
+          registrationDate,
+          enrollmentStartDate,
+          registrationYear: importYear,
+          competitionWinner,
+          fullExemption,
+          exemptedMonths,
+        })
+      }
+    }
+
+    return { transactions, markers, registrationUpdates }
+  }
+
   const parseCSV = (content: string, selectedDelimiter: Delimiter): ParseCSVOutput => {
     const lines = content.split(/\r?\n/).filter((line) => line.trim() !== "")
     const transactions: ParsedTransaction[] = []
     const markers: ParsedStatusMarker[] = []
-    if (lines.length === 0) return { transactions, markers }
+    if (lines.length === 0) return { transactions, markers, registrationUpdates: [] }
 
     const parsedLines = lines.map((line) => parseCSVLine(line, selectedDelimiter))
     const firstRow = parsedLines[0].map((value) => value.toLowerCase().trim())
@@ -321,15 +506,35 @@ export default function TransactionImport({ students }: { students: any[] }) {
       })
     }
 
-    return { transactions, markers }
+    return { transactions, markers, registrationUpdates: [] }
   }
 
-  const matchStudent = (transaction: { firstName: string; surname: string }) => {
-    return students.find(
-      (student) =>
-        student.firstName?.toLowerCase() === transaction.firstName.toLowerCase() &&
-        student.surname?.toLowerCase() === transaction.surname.toLowerCase()
-    )
+  const matchStudent = (record: { firstName: string; surname: string; sourceFullName?: string; dateOfBirth?: string }) => {
+    if (!record.sourceFullName) {
+      return students.find(
+        (student) =>
+          normalizeIdentity(student.firstName || "") === normalizeIdentity(record.firstName) &&
+          normalizeIdentity(student.surname || "") === normalizeIdentity(record.surname)
+      )
+    }
+
+    const sourceName = normalizeIdentity(record.sourceFullName)
+    const sourceTokens = new Set(sourceName.split(" ").filter(Boolean))
+    const scored = students
+      .map((student) => {
+        const studentName = normalizeIdentity(`${student.firstName || ""} ${student.secondName || ""} ${student.surname || ""}`)
+        const studentTokens = new Set(studentName.split(" ").filter(Boolean))
+        const commonTokens = [...sourceTokens].filter((token) => studentTokens.has(token)).length
+        const tokenCoverage = commonTokens / Math.max(1, Math.min(sourceTokens.size, studentTokens.size))
+        let score = sourceName === studentName ? 0.8 : tokenCoverage * 0.65
+        if (record.dateOfBirth && student.dateOfBirth === record.dateOfBirth) score += 0.4
+        return { student, score }
+      })
+      .sort((left, right) => right.score - left.score)
+
+    if (!scored[0] || scored[0].score < 0.95) return undefined
+    if (scored[1] && scored[0].score - scored[1].score < 0.1) return undefined
+    return scored[0].student
   }
 
   const mapMarkersToResults = (markers: ParsedStatusMarker[]): ImportResult[] => {
@@ -359,6 +564,7 @@ export default function TransactionImport({ students }: { students: any[] }) {
       setImportResults([])
       setPendingTransactions([])
       setPendingMarkers([])
+      setPendingRegistrationUpdates([])
       setMode("idle")
     }
   }
@@ -370,10 +576,13 @@ export default function TransactionImport({ students }: { students: any[] }) {
     setUploadProgress(0)
 
     try {
-      const content = await file.text()
-      const { transactions, markers } = parseCSV(content, delimiter)
+      const isWorkbook = file.name.toLowerCase().endsWith(".xlsx")
+      const parsed = isWorkbook
+        ? parseSFeesWorkbook(await readSheet(file, "SFees"), selectedImportYear)
+        : parseCSV(await file.text(), delimiter)
+      const { transactions, markers, registrationUpdates } = parsed
 
-      if (transactions.length === 0 && markers.length === 0) {
+      if (transactions.length === 0 && markers.length === 0 && registrationUpdates.length === 0) {
         toast({
           title: "No Preview Records",
           description: "No valid payment rows or status markers were found in the file.",
@@ -384,6 +593,27 @@ export default function TransactionImport({ students }: { students: any[] }) {
       }
 
       const results: ImportResult[] = [...mapMarkersToResults(markers)]
+      registrationUpdates.forEach((update) => {
+        const matchedStudent = matchStudent(update)
+        results.push({
+          transaction: {
+            firstName: update.firstName,
+            surname: update.surname,
+            sourceFullName: update.sourceFullName,
+            dateOfBirth: update.dateOfBirth,
+            amount: 0,
+            paymentMethod: "SFees date update",
+            paymentDate: update.registrationDate,
+            transactionType: "registration",
+          },
+          studentId: matchedStudent?.$id,
+          studentName: matchedStudent ? `${matchedStudent.firstName} ${matchedStudent.surname}` : undefined,
+          status: matchedStudent ? "success" : "warning",
+          message: matchedStudent
+            ? `Ready to store registration date ${update.registrationDate || "-"} and start date ${update.enrollmentStartDate || "-"}`
+            : `No unambiguous student match for "${update.sourceFullName}"`,
+        })
+      })
       for (let i = 0; i < transactions.length; i++) {
         const transaction = transactions[i]
         const matchedStudent = matchStudent(transaction)
@@ -409,6 +639,7 @@ export default function TransactionImport({ students }: { students: any[] }) {
 
       setPendingTransactions(transactions)
       setPendingMarkers(markers)
+      setPendingRegistrationUpdates(registrationUpdates)
       setImportResults(results)
       setMode("preview")
 
@@ -430,7 +661,7 @@ export default function TransactionImport({ students }: { students: any[] }) {
   }
 
   const handleImport = async () => {
-    if (pendingTransactions.length === 0 && pendingMarkers.length === 0) {
+    if (pendingTransactions.length === 0 && pendingMarkers.length === 0 && pendingRegistrationUpdates.length === 0) {
       toast({
         title: "Run Preview First",
         description: "Preview the file before confirming import.",
@@ -445,12 +676,85 @@ export default function TransactionImport({ students }: { students: any[] }) {
     try {
       const results: ImportResult[] = [...mapMarkersToResults(pendingMarkers)]
 
+      for (const update of pendingRegistrationUpdates) {
+        const matchedStudent = matchStudent(update)
+        const dateResult: ImportResult["transaction"] = {
+          firstName: update.firstName,
+          surname: update.surname,
+          sourceFullName: update.sourceFullName,
+          dateOfBirth: update.dateOfBirth,
+          amount: 0,
+          paymentMethod: "SFees date update",
+          paymentDate: update.registrationDate,
+          transactionType: "registration",
+        }
+
+        if (!matchedStudent) {
+          results.push({
+            transaction: dateResult,
+            status: "warning",
+            message: `No unambiguous student match for "${update.sourceFullName}"`,
+          })
+          continue
+        }
+
+        const updateResponse = await fetch(`/api/students/${matchedStudent.$id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(update.registrationDate && { registrationDate: update.registrationDate }),
+            ...(update.enrollmentStartDate && { enrollmentStartDate: update.enrollmentStartDate }),
+            importSource: "SFees worksheet",
+          }),
+        })
+        const specialCaseResponse = await fetch("/api/student-fees/special-case", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            studentId: matchedStudent.$id,
+            registrationYear: update.registrationYear,
+            competitionWinner: update.competitionWinner,
+            competitionTitle: update.competitionWinner ? "School competition winner" : "",
+            fullExemption: update.fullExemption,
+            exemptedMonths: update.exemptedMonths,
+          }),
+        })
+        const specialCaseResult = await specialCaseResponse.json().catch(() => ({}))
+        const updateSucceeded = updateResponse.ok && specialCaseResponse.ok
+        const specialCaseDescription = update.competitionWinner
+          ? "competition winner applied"
+          : update.fullExemption
+          ? "full-year exemption applied"
+          : update.exemptedMonths.length > 0
+          ? `exempted months applied: ${update.exemptedMonths.join(", ")}`
+          : "special fee rules synchronized"
+        results.push({
+          transaction: dateResult,
+          studentId: matchedStudent.$id,
+          studentName: `${matchedStudent.firstName} ${matchedStudent.surname}`,
+          status: updateSucceeded ? "success" : "error",
+          message: updateSucceeded
+            ? `Registration dates updated; ${specialCaseDescription}`
+            : specialCaseResult.message || "Failed to update registration dates or special fee rules",
+        })
+      }
+
       for (let i = 0; i < pendingTransactions.length; i++) {
         const transaction = pendingTransactions[i]
         const matchedStudent = matchStudent(transaction)
 
         if (matchedStudent) {
           try {
+            const importKey =
+              transaction.importSource && transaction.importYear && transaction.importPeriod
+                ? [
+                    transaction.importSource,
+                    transaction.importYear,
+                    matchedStudent.$id,
+                    transaction.transactionType,
+                    transaction.importPeriod,
+                  ].join(":")
+                : undefined
             const response = await fetch("/api/fee-transactions", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -460,22 +764,31 @@ export default function TransactionImport({ students }: { students: any[] }) {
                 paymentMethod: transaction.paymentMethod,
                 paymentDate: transaction.paymentDate,
                 feeType: transaction.transactionType,
+                ...(importKey && {
+                  importKey,
+                  importSource: transaction.importSource,
+                  importYear: transaction.importYear,
+                  importPeriod: transaction.importPeriod,
+                }),
               }),
             })
 
+            const responseBody = await response.json().catch(() => ({}))
+
             if (response.ok) {
+              const action = responseBody.action || "created"
               results.push({
                 transaction,
                 studentId: matchedStudent.$id,
                 studentName: `${matchedStudent.firstName} ${matchedStudent.surname}`,
-                status: "success",
-                message: "Transaction created successfully",
+                status: action === "unchanged" || action === "linked" ? "info" : "success",
+                message: responseBody.message || "Transaction synchronized successfully",
               })
             } else {
               results.push({
                 transaction,
-                status: "error",
-                message: "Failed to create transaction",
+                status: response.status === 409 ? "warning" : "error",
+                message: responseBody.message || "Failed to synchronize transaction",
               })
             }
           } catch (error) {
@@ -498,6 +811,7 @@ export default function TransactionImport({ students }: { students: any[] }) {
 
       setImportResults(results)
       setMode("imported")
+      await onImportComplete?.()
 
       const successCount = results.filter((result) => result.status === "success").length
       const warningCount = results.filter((result) => result.status === "warning").length
@@ -525,6 +839,7 @@ export default function TransactionImport({ students }: { students: any[] }) {
     setImportResults([])
     setPendingTransactions([])
     setPendingMarkers([])
+    setPendingRegistrationUpdates([])
     setMode("idle")
     setUploadProgress(0)
     if (fileInputRef.current) fileInputRef.current.value = ""
@@ -536,8 +851,13 @@ export default function TransactionImport({ students }: { students: any[] }) {
   const totalCount = importResults.length
   const readyToImportCount =
     mode === "preview"
-      ? pendingTransactions.filter((transaction) => Boolean(matchStudent(transaction))).length
+      ? pendingTransactions.filter((transaction) => Boolean(matchStudent(transaction))).length +
+        pendingRegistrationUpdates.filter((update) => Boolean(matchStudent(update))).length
       : 0
+  const importYearOptions = Array.from(
+    { length: 7 },
+    (_, index) => new Date().getFullYear() - 2 + index
+  )
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -551,23 +871,44 @@ export default function TransactionImport({ students }: { students: any[] }) {
         <DialogHeader>
           <DialogTitle>Import Transaction Records</DialogTitle>
           <DialogDescription>
-            Upload a CSV file and choose the delimiter. Students are matched by first name and surname.
+            Choose the school year explicitly. Payment dates remain unchanged, including payments made in the previous year for the selected school year.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           {importResults.length === 0 && (
             <div className="space-y-4">
+              <div className="rounded-md border bg-blue-50 p-3">
+                <label htmlFor="import-year" className="text-sm font-medium">
+                  School Year for this Import
+                </label>
+                <select
+                  id="import-year"
+                  value={selectedImportYear}
+                  onChange={(event) => setSelectedImportYear(Number(event.target.value))}
+                  className="mt-2 h-10 w-full rounded-md border border-input bg-white px-3 text-sm md:w-[220px]"
+                  disabled={isLoading}
+                >
+                  {importYearOptions.map((year) => (
+                    <option key={year} value={year}>
+                      {year}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Example: select 2026 even when a parent paid the registration fee during 2025.
+                </p>
+              </div>
               <div>
                 <label htmlFor="file-input" className="text-sm font-medium">
-                  Select CSV File
+                  Select SFees Workbook or CSV File
                 </label>
                 <div className="mt-2 grid grid-cols-1 md:grid-cols-[180px_1fr_auto] gap-2">
                   <select
                     value={delimiter}
                     onChange={(e) => setDelimiter(e.target.value as Delimiter)}
                     className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                    disabled={isLoading}
+                    disabled={isLoading || Boolean(file?.name.toLowerCase().endsWith(".xlsx"))}
                   >
                     <option value=";">Delimiter: ;</option>
                     <option value=",">Delimiter: ,</option>
@@ -576,7 +917,7 @@ export default function TransactionImport({ students }: { students: any[] }) {
                     ref={fileInputRef}
                     id="file-input"
                     type="file"
-                    accept=".csv,.txt"
+                    accept=".xlsx,.csv,.txt"
                     onChange={handleFileSelect}
                     className="flex-1 text-sm"
                   />
@@ -598,11 +939,10 @@ export default function TransactionImport({ students }: { students: any[] }) {
 
               <Alert className="bg-blue-50 border-blue-200">
                 <AlertTriangle className="h-4 w-4 text-blue-600" />
-                <AlertTitle className="text-blue-900">Supported CSV Patterns</AlertTitle>
+                <AlertTitle className="text-blue-900">Supported Import Patterns</AlertTitle>
                 <AlertDescription className="text-blue-800 text-sm mt-1">
-                  Supports both:
-                  1) Simple columns (First Name, Surname, Amount, Payment Date, etc.)
-                  2) Monthly statement rows (with payment cells like `R1200 03/01/26`).
+                  Supports the SFees worksheet from an Excel workbook, simple CSV columns, and monthly statement CSV rows.
+                  SFees imports store the REG-FEE payment date as the registration date and use the first dated monthly amount or START month note as the enrollment start.
                   Special markers `EXEMPTED`, `EXEMPTED 1M`, `COMPETITION`, and `PAID W/YEAR` are detected and logged as warnings (no payment transaction is created from marker-only cells).
                 </AlertDescription>
               </Alert>

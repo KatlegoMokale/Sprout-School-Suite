@@ -11,7 +11,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel } from "@/components/
 import { toast } from "@/hooks/use-toast"
 import CustomInput from "@/components/ui/CustomInput"
 import { Select1, SelectContent, SelectItem, SelectTrigger, SelectValue1 } from "@/components/ui/select"
-import { ISchoolFees, IStudent, IStudentFeesSchema } from "@/lib/utils"
+import { getStudentFeeRegistrationYear, ISchoolFees, IStudent, IStudentFeesSchema } from "@/lib/utils"
 import { newStudentRegistration, updateStudentBalance } from "@/lib/actions/user.actions"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Progress } from "@/components/ui/progress"
@@ -88,7 +88,7 @@ export default function StudentRegistration() {
         if (!regYears[reg.studentId]) {
           regYears[reg.studentId] = []
         }
-        regYears[reg.studentId].push(new Date(reg.startDate).getFullYear())
+        regYears[reg.studentId].push(getStudentFeeRegistrationYear(reg))
       })
       setRegisteredYears(regYears)
     }
@@ -125,7 +125,7 @@ export default function StudentRegistration() {
         throw new Error("Student is already registered for this year")
       }
 
-      const newRegistration = await newStudentRegistration(data)
+      const newRegistration = await newStudentRegistration({ ...data, registrationYear: startYear })
       if(myStudent?.balance !== undefined){
         await updateStudentBalance(myStudent?.$id, totalFees);
       }
@@ -181,7 +181,7 @@ export default function StudentRegistration() {
       return
     }
 
-    const startYear = new Date(startDate).getFullYear()
+    const startYear = Number(year)
     const studentRegisteredYears = registeredYears[studentId] || []
     
     if (studentRegisteredYears.includes(startYear)) {

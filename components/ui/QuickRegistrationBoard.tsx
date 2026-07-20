@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue1,
 } from "@/components/ui/select"
-import { IStudent, IStudentFeesSchema, ISchoolFees } from "@/lib/utils"
+import { getStudentFeeRegistrationYear, IStudent, IStudentFeesSchema, ISchoolFees } from "@/lib/utils"
 import { toast } from "@/hooks/use-toast"
 
 interface QuickRegistrationBoardProps {
@@ -37,9 +37,11 @@ export default function QuickRegistrationBoard({
   const [selectedClassId, setSelectedClassId] = useState<string>("all")
   const [selectedAge, setSelectedAge] = useState<string>("all")
   const [search, setSearch] = useState("")
+  const [assignmentClassId, setAssignmentClassId] = useState<string>("")
   const [draggingStudentId, setDraggingStudentId] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([])
+  const [optimisticRegisteredStudentIds, setOptimisticRegisteredStudentIds] = useState<string[]>([])
 
   useEffect(() => {
     const loadPlans = async () => {
@@ -84,27 +86,36 @@ export default function QuickRegistrationBoard({
     [plans, selectedYear]
   )
 
-  const registeredStudentIdsForYear = useMemo(
-    () =>
-      new Set(
-        studentSchoolFees
-          .filter((fee) => new Date(fee.startDate).getFullYear() === selectedYear)
-          .map((fee) => fee.studentId)
-      ),
-    [studentSchoolFees, selectedYear]
-  )
+  const registeredStudentIdsForYear = useMemo(() => {
+    const registeredIds = studentSchoolFees
+      .filter((fee) => getStudentFeeRegistrationYear(fee) === selectedYear)
+      .map((fee) => fee.studentId)
+
+    return new Set([...registeredIds, ...optimisticRegisteredStudentIds])
+  }, [studentSchoolFees, selectedYear, optimisticRegisteredStudentIds])
 
   useEffect(() => {
-    if (yearPlans.length > 0 && !yearPlans.some((plan) => plan.$id === selectedPlanId)) {
+    if (yearPlans.length === 0) {
+      setSelectedPlanId("")
+      return
+    }
+
+    if (!yearPlans.some((plan) => plan.$id === selectedPlanId)) {
       setSelectedPlanId(yearPlans[0].$id)
     }
   }, [yearPlans, selectedPlanId])
+
+  useEffect(() => {
+    setOptimisticRegisteredStudentIds([])
+  }, [selectedYear])
 
   const isRegisteredForYear = (studentId: string, year: number) =>
     year === selectedYear
       ? registeredStudentIdsForYear.has(studentId)
       : studentSchoolFees.some(
-          (fee) => fee.studentId === studentId && new Date(fee.startDate).getFullYear() === year
+          (fee) =>
+            fee.studentId === studentId &&
+            getStudentFeeRegistrationYear(fee) === year
         )
 
   const filteredStudents = useMemo(() => {
@@ -145,6 +156,21 @@ export default function QuickRegistrationBoard({
     [filteredStudents, registeredStudentIdsForYear]
   )
 
+  const totalRegisteredStudents = useMemo(
+    () => students.filter((student) => registeredStudentIdsForYear.has(student.$id)).length,
+    [students, registeredStudentIdsForYear]
+  )
+
+  const selectedVisibleStudents = useMemo(
+    () => filteredStudents.filter((student) => selectedStudentIds.includes(student.$id)),
+    [filteredStudents, selectedStudentIds]
+  )
+
+  const selectedUnregisteredStudents = useMemo(
+    () => selectedVisibleStudents.filter((student) => !registeredStudentIdsForYear.has(student.$id)),
+    [selectedVisibleStudents, registeredStudentIdsForYear]
+  )
+
   const getMonthsBetweenInclusive = (startDate: Date, endDate: Date) => {
     return (
       (endDate.getFullYear() - startDate.getFullYear()) * 12 +
@@ -155,9 +181,9 @@ export default function QuickRegistrationBoard({
 
   useEffect(() => {
     setSelectedStudentIds((prev) =>
-      prev.filter((id) => unregisteredStudents.some((student) => student.$id === id))
+      prev.filter((id) => filteredStudents.some((student) => student.$id === id))
     )
-  }, [unregisteredStudents])
+  }, [filteredStudents])
 
   const registerStudentForSelectedPlan = async (student: IStudent) => {
     if (!selectedPlanId) {
@@ -173,12 +199,16 @@ export default function QuickRegistrationBoard({
       throw new Error("The selected fee plan could not be found.")
     }
 
-    const now = new Date()
+    const importedStartDate = student.enrollmentStartDate
+      ? new Date(`${student.enrollmentStartDate}T00:00:00`)
+      : null
     const startDate =
-      selectedYear === now.getFullYear()
-        ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
-        : new Date(selectedYear, 0, 1)
-    const endDate = new Date(selectedYear, 11, 31)
+      importedStartDate &&
+      !Number.isNaN(importedStartDate.getTime()) &&
+      importedStartDate.getFullYear() === selectedYear
+        ? importedStartDate
+        : new Date(`${selectedYear}-01-01T12:00:00`)
+    const endDate = new Date(`${selectedYear}-12-31T12:00:00`)
 
     const monthsToBill = getMonthsBetweenInclusive(startDate, endDate)
     const totalFees = selectedPlan.registrationFee + selectedPlan.monthlyFee * monthsToBill
@@ -189,8 +219,10 @@ export default function QuickRegistrationBoard({
       body: JSON.stringify({
         studentId: student.$id,
         schoolFeesRegId: selectedPlan.$id,
-        startDate: startDate.toISOString().split("T")[0],
-        endDate: endDate.toISOString().split("T")[0],
+        registrationYear: selectedYear,
+        startDate: `${selectedYear}-${String(startDate.getMonth() + 1).padStart(2, "0")}-${String(startDate.getDate()).padStart(2, "0")}`,
+        registrationDate: student.registrationDate || "",
+        endDate: `${selectedYear}-12-31`,
         fees: selectedPlan.monthlyFee,
         totalFees,
         paidAmount: 0,
@@ -212,8 +244,16 @@ export default function QuickRegistrationBoard({
       body: JSON.stringify({ balance: newBalance }),
     })
     if (!updateStudentResponse.ok) {
+      const registrationId = createFeeData?.data?._id
+      if (registrationId) {
+        await fetch(`/api/student-fees/${registrationId}`, { method: "DELETE" })
+      }
       throw new Error("Student was registered but failed to update student balance.")
     }
+
+    setOptimisticRegisteredStudentIds((prev) =>
+      prev.includes(student.$id) ? prev : [...prev, student.$id]
+    )
   }
 
   const registerStudent = async (student: IStudent) => {
@@ -245,7 +285,7 @@ export default function QuickRegistrationBoard({
   }
 
   const selectAllVisible = () => {
-    setSelectedStudentIds(unregisteredStudents.map((student) => student.$id))
+    setSelectedStudentIds(filteredStudents.map((student) => student.$id))
   }
 
   const clearSelection = () => {
@@ -262,11 +302,7 @@ export default function QuickRegistrationBoard({
       return
     }
 
-    const selectedStudents = unregisteredStudents.filter((student) =>
-      selectedStudentIds.includes(student.$id)
-    )
-
-    if (selectedStudents.length === 0) {
+    if (selectedUnregisteredStudents.length === 0) {
       toast({
         title: "No Students Selected",
         description: "Select at least one unregistered student to continue.",
@@ -278,7 +314,7 @@ export default function QuickRegistrationBoard({
     setIsSaving(true)
     try {
       const results = await Promise.allSettled(
-        selectedStudents.map((student) => registerStudentForSelectedPlan(student))
+        selectedUnregisteredStudents.map((student) => registerStudentForSelectedPlan(student))
       )
 
       const successCount = results.filter((result) => result.status === "fulfilled").length
@@ -302,6 +338,110 @@ export default function QuickRegistrationBoard({
           variant: "destructive",
         })
       }
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const assignSelectedStudentsToClass = async () => {
+    if (!assignmentClassId) {
+      toast({
+        title: "Select Class",
+        description: "Choose the class to assign to the selected students.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (selectedVisibleStudents.length === 0) {
+      toast({
+        title: "No Students Selected",
+        description: "Select at least one visible student to continue.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setIsSaving(true)
+    try {
+      const response = await fetch("/api/students", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentIds: selectedVisibleStudents.map((student) => student.$id),
+          studentClass: assignmentClassId,
+        }),
+      })
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Could not assign students to the selected class.")
+      }
+
+      await onRefresh()
+      setSelectedStudentIds([])
+      setSelectedClassId("all")
+      toast({
+        title: "Class Assigned",
+        description: `${selectedVisibleStudents.length} student(s) were assigned successfully.`,
+      })
+    } catch (error) {
+      toast({
+        title: "Class Assignment Failed",
+        description: error instanceof Error ? error.message : "Could not assign students.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const clearFilters = () => {
+    setSelectedClassId("all")
+    setSelectedAge("all")
+    setSearch("")
+  }
+
+  const deleteStudentRegistrations = async (student: IStudent) => {
+    const registrationsToDelete = studentSchoolFees.filter(
+      (fee) =>
+        fee.studentId === student.$id &&
+        getStudentFeeRegistrationYear(fee) === selectedYear
+    )
+
+    if (registrationsToDelete.length === 0) return
+
+    const confirmed = window.confirm(
+      `Delete ${registrationsToDelete.length} registration record(s) for ${student.firstName} ${student.surname} in ${selectedYear}? Payment transactions will remain available.`
+    )
+    if (!confirmed) return
+
+    setIsSaving(true)
+    try {
+      for (const registration of registrationsToDelete) {
+        const response = await fetch(`/api/student-fees/${registration.$id}`, {
+          method: "DELETE",
+        })
+        const result = await response.json()
+        if (!response.ok) {
+          throw new Error(result?.message || "Could not delete registration.")
+        }
+      }
+
+      setOptimisticRegisteredStudentIds((current) =>
+        current.filter((studentId) => studentId !== student.$id)
+      )
+      await onRefresh()
+      toast({
+        title: "Registration Deleted",
+        description: `${student.firstName} ${student.surname} is now unregistered for ${selectedYear}.`,
+      })
+    } catch (error) {
+      toast({
+        title: "Delete Failed",
+        description: error instanceof Error ? error.message : "Could not delete registration.",
+        variant: "destructive",
+      })
     } finally {
       setIsSaving(false)
     }
@@ -379,9 +519,9 @@ export default function QuickRegistrationBoard({
           variant="secondary"
           size="sm"
           onClick={selectAllVisible}
-          disabled={isSaving || unregisteredStudents.length === 0}
+          disabled={isSaving || filteredStudents.length === 0}
         >
-          Select All Visible
+          Select All Visible ({filteredStudents.length})
         </Button>
         <Button
           type="button"
@@ -394,11 +534,43 @@ export default function QuickRegistrationBoard({
         </Button>
         <Button
           type="button"
+          variant="ghost"
           size="sm"
-          onClick={registerSelectedStudents}
-          disabled={isSaving || !selectedPlanId || selectedStudentIds.length === 0}
+          onClick={clearFilters}
+          disabled={isSaving || (selectedClassId === "all" && selectedAge === "all" && !search)}
         >
-          {isSaving ? "Registering..." : `Register Selected (${selectedStudentIds.length})`}
+          Clear Filters
+        </Button>
+        <Badge variant="outline">{selectedStudentIds.length} selected</Badge>
+      </div>
+
+      <div className="flex flex-col gap-2 rounded-md border bg-slate-50 p-3 sm:flex-row sm:items-center">
+        <Select1 value={assignmentClassId} onValueChange={setAssignmentClassId}>
+          <SelectTrigger className="bg-white sm:w-[240px]">
+            <SelectValue1 placeholder="Choose class to assign" />
+          </SelectTrigger>
+          <SelectContent>
+            {classes.map((classItem) => (
+              <SelectItem key={classItem.$id} value={classItem.$id}>
+                {classItem.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select1>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={assignSelectedStudentsToClass}
+          disabled={isSaving || !assignmentClassId || selectedVisibleStudents.length === 0}
+        >
+          Assign Selected to Class ({selectedVisibleStudents.length})
+        </Button>
+        <Button
+          type="button"
+          onClick={registerSelectedStudents}
+          disabled={isSaving || !selectedPlanId || selectedUnregisteredStudents.length === 0}
+        >
+          {isSaving ? "Working..." : `Register Selected (${selectedUnregisteredStudents.length})`}
         </Button>
       </div>
 
@@ -408,7 +580,12 @@ export default function QuickRegistrationBoard({
             <h3 className="font-semibold">Unregistered</h3>
             <Badge variant="outline">{unregisteredStudents.length}</Badge>
           </div>
-          <div className="space-y-2 max-h-80 overflow-y-auto">
+          <div className="max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+            {unregisteredStudents.length === 0 && (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No unregistered students match the current filters.
+              </p>
+            )}
             {unregisteredStudents.map((student) => (
               <div
                 key={student.$id}
@@ -466,16 +643,53 @@ export default function QuickRegistrationBoard({
         >
           <div className="flex items-center justify-between mb-2">
             <h3 className="font-semibold">Registered</h3>
-            <Badge className="bg-green-100 text-green-800 hover:bg-green-100">{registeredStudents.length}</Badge>
+            <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+              {registeredStudents.length === totalRegisteredStudents
+                ? totalRegisteredStudents
+                : `${registeredStudents.length} shown / ${totalRegisteredStudents} total`}
+            </Badge>
           </div>
           <p className="text-xs text-muted-foreground mb-2">
-            Drag unregistered students here to register quickly.
+            Successful registrations appear here immediately. Scroll to view the full list.
           </p>
-          <div className="space-y-2 max-h-80 overflow-y-auto">
+          <div className="max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+            {registeredStudents.length === 0 && (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No registered students match the current filters.
+              </p>
+            )}
             {registeredStudents.map((student) => (
               <div key={student.$id} className="rounded-md border p-2 bg-green-50">
-                <div className="text-sm font-medium">
-                  {student.firstName} {student.surname}
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex min-w-0 cursor-pointer items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4"
+                      checked={selectedStudentIds.includes(student.$id)}
+                      onChange={() => toggleStudentSelection(student.$id)}
+                      disabled={isSaving}
+                    />
+                    <span className="truncate text-sm font-medium">
+                      {student.firstName} {student.surname}
+                    </span>
+                  </span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      {classNameById[student.studentClass] || "Unassigned"}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-red-600 hover:text-red-700"
+                      disabled={isSaving}
+                      onClick={() => deleteStudentRegistrations(student)}
+                    >
+                      Delete Registration
+                    </Button>
+                  </div>
                 </div>
               </div>
             ))}

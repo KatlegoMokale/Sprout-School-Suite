@@ -20,11 +20,15 @@ export function formatAmount(amount: number): string {
 export const parseStringify = (value: any) => JSON.parse(JSON.stringify(value));
 
 export const classFormSchema = () => z.object({
-  //new class form
-  name: z.string().min(3),
-  age: z.string().min(3),
-  teacherId: z.string().min(3),
-  teacherName: z.string().min(3),
+  name: z.string().min(3, "Class name must be at least 3 characters"),
+  ageStart: z.number().min(0).max(12),
+  ageEnd: z.number().min(0).max(12),
+  ageUnit: z.enum(["months", "years"]),
+  teacherId: z.string().min(3, "Please select a teacher"),
+  teacherName: z.string().min(3, "Please select a teacher"),
+}).refine((value) => value.ageEnd >= value.ageStart, {
+  message: "Ending age must be equal to or greater than starting age",
+  path: ["ageEnd"],
 });
 
 export const fundRaisingEventSchema = () => z.object({
@@ -232,6 +236,7 @@ export const schoolFeesSchema = () => z.object({
 export const studentFeesSchema = () => z.object({
   studentId: z.string(),
   schoolFeesRegId: z.string(),
+  registrationYear: z.number().int().min(2000).max(2100),
   startDate: z.string(),
   endDate: z.string(),
   fees: z.number(),
@@ -294,6 +299,9 @@ export interface IStuff {
 export  interface IClass {
   $id: string;
   name : string;
+  ageStart: number;
+  ageEnd: number;
+  ageUnit: "months" | "years";
   teacherId: string;
   teacherName: string;
 }
@@ -374,6 +382,9 @@ export interface IStudent {
   province: string;
   postalCode: string;
   dateOfBirth: string;
+  registrationDate?: string;
+  enrollmentStartDate?: string;
+  importSource?: string;
   gender: string;
   age: string;
   homeLanguage: string;
@@ -382,6 +393,13 @@ export interface IStudent {
   medicalAidScheme:string;
   studentClass: string;
   linkedStudentIds?: string[];
+  guardian1?: {
+    relationship?: string;
+    firstName?: string;
+    surname?: string;
+    email?: string;
+    phoneNumber?: string;
+  };
 
   ///Make object for parent 1 and parent 2
   p1_relationship: string;
@@ -440,7 +458,9 @@ export interface IStudentFeesSchema {
   $id: string; 
   studentId: string;
   schoolFeesRegId: string;
+  registrationYear?: number;
   startDate: string;
+  registrationDate?: string;
   endDate: string;
   fees: number;
   totalFees: number;
@@ -454,8 +474,20 @@ export interface IStudentFeesSchema {
   exemptedMonths?: string[];
   competitionWinner?: boolean;
   competitionTitle?: string;
+  specialCaseSource?: "manual" | "sfees-workbook";
   registrationNotes?: string;
 };
+
+export const getStudentFeeRegistrationYear = (
+  fee: Pick<IStudentFeesSchema, "registrationYear" | "startDate" | "endDate">
+) => {
+  if (Number.isInteger(fee.registrationYear)) return Number(fee.registrationYear)
+
+  const endYear = Number(String(fee.endDate || "").slice(0, 4))
+  if (Number.isInteger(endYear) && endYear >= 2000) return endYear
+
+  return Number(String(fee.startDate || "").slice(0, 4))
+}
 
 ///transactions
 export interface ITransactions {

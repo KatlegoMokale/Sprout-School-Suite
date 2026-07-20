@@ -9,6 +9,9 @@
 # testing
 /coverage
 
+# local database backups
+/backups/
+
 # next.js
 /.next/
 /out/

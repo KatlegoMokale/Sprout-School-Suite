@@ -50,7 +50,6 @@ const studentsSlice = createSlice({
 
 // Selectors
 const selectStudentsState = (state: { students: StudentsState }) => state.students;
-console.log('selectStudentsState:', selectStudentsState);
 
 export const selectStudents = createSelector(
   selectStudentsState,
