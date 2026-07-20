@@ -50,7 +50,7 @@ function LoginForm() {
       <div className="absolute inset-0 bg-gradient-to-r from-white/95 via-white/78 to-transparent" />
 
       <div className="relative z-10 flex min-h-screen items-stretch px-0 py-0 ">
-        <section className="flex min-h-screen rounded-r-3xl w-full max-w-[560px] items-center border-r border-white/70 bg-white/86 px-6 shadow-xl backdrop-blur-md md:px-10">
+        <section className="flex min-h-screen w-full max-w-[560px] items-center rounded-r-3xl border-r border-stone-200/80 bg-white/85 px-6 shadow-xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-950/90 md:px-10">
           <div className="w-full max-w-[430px] ">
            <div className="justify-center flex">
              <Image

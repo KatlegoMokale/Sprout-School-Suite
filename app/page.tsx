@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Select1, SelectContent, SelectItem, SelectTrigger, SelectValue1 } from "@/components/ui/select"
 import { PiggyBank, ShoppingCart, DollarSign, TrendingUp, TrendingDown, CreditCard, GraduationCap, Users, BookOpen, CalendarIcon, CakeIcon } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
-import { RootState, AppDispatch } from '@/lib/store'
+import { AppDispatch } from '@/lib/store'
 import { fetchClasses, selectClasses, selectClassesStatus } from "@/lib/features/classes/classesSlice"
 import { fetchEvents, selectEvents, selectEventsStatus } from "@/lib/features/events/eventsSlice"
 import { fetchStudents, selectStudents, selectStudentsStatus } from "@/lib/features/students/studentsSlice"
@@ -21,10 +21,18 @@ import { fetchGroceries, selectGroceries, selectGroceriesStatus } from "@/lib/fe
 import { fetchSchoolFeesSetup, selectSchoolFeesSetup, selectSchoolFeesSetupStatus } from '@/lib/features/schoolFeesSetup/schoolFeesSetupSlice'
 import { fetchStudentSchoolFees, selectStudentSchoolFees, selectStudentSchoolFeesStatus } from '@/lib/features/studentSchoolFees/studentSchoolFeesSlice'
 import { useDispatch, useSelector } from "react-redux"
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import { useGetStudentsQuery } from '@/lib/features/api/apiSlice'
-import { getStudentFeeRegistrationYear, IStudentFeesSchema } from "@/lib/utils";
+import { getStudentFeeRegistrationYear } from "@/lib/utils";
 import { getEffectiveStudentFeeRegistrations, isRegistrationMonthExempt } from "@/lib/fee-calculations";
+
+const currencyFormatter = new Intl.NumberFormat("en-ZA", {
+  style: "currency",
+  currency: "ZAR",
+  maximumFractionDigits: 2,
+});
+
+const pieColors = ["#0f766e", "#f59e0b"];
 
 // Add this function before the Dashboard component
 export default function Dashboard() {
@@ -185,10 +193,10 @@ export default function Dashboard() {
   }, [students, studentSchoolFees, transactions, schoolFeesSetup]);
 
   const summaryCards = [
-    { title: "Total Revenue", amount: totalRevenue, icon: DollarSign, color: "bg-green-500" },
-    { title: "Total Income", amount: totalIncome, icon: TrendingUp, color: "bg-green-400" },
-    { title: "Total Expenses", amount: totalExpenses, icon: TrendingDown, color: "bg-red-500" },
-    { title: "Total Outstanding", amount: totalOutstanding, icon: CreditCard, color: "bg-yellow-500" },
+    { title: "Total Revenue", amount: totalRevenue, icon: DollarSign },
+    { title: "Total Income", amount: totalIncome, icon: TrendingUp },
+    { title: "Total Expenses", amount: totalExpenses, icon: TrendingDown },
+    { title: "Total Outstanding", amount: totalOutstanding, icon: CreditCard },
   ]
 
   const filterDataByPeriod = (data: any[], period: string) => {
@@ -231,7 +239,7 @@ export default function Dashboard() {
   const classData = classes.map(cls => ({
     name: cls.name,
     students: students.filter(student => student.studentClass === cls.$id).length
-  }))
+  })).sort((a, b) => b.students - a.students)
 
   const upcomingBirthdays = [...students, ...stuff]
     .filter(person => {
@@ -262,55 +270,90 @@ export default function Dashboard() {
     ? (totalOutstanding / (totalRevenue + totalOutstanding)) * 100 
     : 0;
 
-  const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8']
+  const registrationStatusData = [
+    { name: "Registered", value: registeredStudents.length },
+    { name: "Unregistered", value: unregisteredStudents.length },
+  ]
 
   // Comment out the useEffect that tries to fetch student school fees
   // useEffect(() => {
   //   if (studentSchoolFeesStatus === 'idle') dispatch(fetchStudentSchoolFees());
   // }, [dispatch, studentSchoolFeesStatus]);
 
-  if (studentsLoading || isLoading) {
-    return <div>Loading...</div>;
-  }
-
   if (studentsError) {
-    return <div>Error loading data</div>;
+    return (
+      <Card className="border-red-200 bg-red-50/90 dark:border-red-900/70 dark:bg-red-950/35">
+        <CardContent className="p-6 text-sm text-red-700 dark:text-red-200">
+          The dashboard data could not be loaded. Please refresh the page and try again.
+        </CardContent>
+      </Card>
+    );
   }
 
   return (
-    <div className="px-4 pb-8">
-      <h1 className="text-3xl font-bold mb-8 text-green-800">AWDCC Dashboard</h1>
+    <div className="space-y-8 px-1 pb-8">
+      <motion.section
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="relative overflow-hidden rounded-[32px] border border-emerald-900/70 bg-[linear-gradient(135deg,#115e59,#14532d_55%,#78350f)] px-6 py-7 text-white shadow-[0_30px_80px_rgba(21,128,61,0.18)] sm:px-8"
+      >
+        <div className="absolute right-0 top-0 h-44 w-44 rounded-full bg-emerald-300/10 blur-3xl" />
+        <div className="absolute bottom-[-3rem] left-[-2rem] h-40 w-40 rounded-full bg-amber-300/15 blur-3xl" />
+        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.28em] text-emerald-100/75">School operations overview</p>
+            <h1 className="mb-3 pt-0 text-4xl text-white sm:text-5xl">Your daycare at a glance.</h1>
+            <p className="max-w-xl text-sm text-emerald-50/80 sm:text-base">
+              Track enrolment, fee collection, staffing, and daily operations from one clear workspace.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3 lg:min-w-[430px]">
+            <HeroTotal label="Revenue" loading={isLoading || studentsLoading} value={currencyFormatter.format(totalRevenue)} />
+            <HeroTotal label="Students" loading={isLoading || studentsLoading} value={students.length.toLocaleString()} />
+            <HeroTotal label="Outstanding" loading={isLoading || studentsLoading} value={currencyFormatter.format(totalOutstanding)} />
+          </div>
+        </div>
+      </motion.section>
       
       {/* Quick Stats */}
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 mb-8">
+      <section>
+        <SectionHeading eyebrow="Live overview" title="Daycare totals" />
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         <QuickStatCard
           icon={<GraduationCap className="h-6 w-6" />}
           title="Total Students"
           value={students.length}
-          color="bg-blue-500"
+          color="from-sky-500 to-cyan-400"
+          loading={isLoading || studentsLoading}
         />
         <QuickStatCard
           icon={<Users className="h-6 w-6" />}
           title="Total Teachers"
           value={stuff.length}
-          color="bg-purple-500"
+          color="from-fuchsia-500 to-rose-400"
+          loading={isLoading}
         />
         <QuickStatCard
           icon={<BookOpen className="h-6 w-6" />}
           title="Total Classes"
           value={classes.length}
-          color="bg-orange-500"
+          color="from-orange-500 to-amber-400"
+          loading={isLoading}
         />
         <QuickStatCard
           icon={<CalendarIcon className="h-6 w-6" />}
           title="Upcoming Events"
           value={events.length}
-          color="bg-pink-500"
+          color="from-emerald-500 to-lime-400"
+          loading={isLoading}
         />
-      </div>
+        </div>
+      </section>
 
       {/* Financial Summary */}
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 mb-8">
+      <section>
+        <SectionHeading eyebrow="Financial health" title="Income and balances" />
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         {summaryCards.map((card, index) => (
           <motion.div
             key={card.title}
@@ -318,102 +361,116 @@ export default function Dashboard() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: index * 0.1 }}
           >
-            <Card className={`${card.color} text-white`}>
+            <Card className="overflow-hidden border-slate-700 bg-gradient-to-br from-slate-950 via-emerald-950 to-emerald-900 text-white dark:border-slate-700">
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-lg font-medium">{card.title}</CardTitle>
-                <card.icon className="h-5 w-5 opacity-75" />
+                <div>
+                  <p className="text-xs uppercase tracking-[0.2em] text-emerald-100/55">Finance</p>
+                  <CardTitle className="mt-2 text-lg font-medium text-white">{card.title}</CardTitle>
+                </div>
+                <div className="rounded-2xl border border-emerald-800/70 bg-emerald-950/50 p-3">
+                  <card.icon className="h-5 w-5 opacity-90" />
+                </div>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">R {card.amount.toFixed(2)}</div>
+                {isLoading ? <Skeleton className="h-9 w-36 bg-slate-800" /> : <div className="text-3xl font-bold">{currencyFormatter.format(card.amount)}</div>}
               </CardContent>
             </Card>
           </motion.div>
         ))}
-      </div>
+        </div>
+      </section>
 
-      <div className="grid gap-6 lg:grid-cols-2 mb-8">
+      <div className="grid gap-6 lg:grid-cols-2">
         {/* Registration Status */}
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-stone-200/80 bg-emerald-50/70 dark:border-slate-700 dark:bg-emerald-950/25">
             <CardTitle>Student Registration Status ({currentYear})</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
+            {isLoading ? <ChartSkeleton /> : <ResponsiveContainer width="100%" height={300} className="dashboard-chart">
               <PieChart>
                 <Pie
-                  data={[
-                    { name: 'Registered', value: registeredStudents.length },
-                    { name: 'Unregistered', value: unregisteredStudents.length }
-                  ]}
+                  data={registrationStatusData}
                   cx="50%"
                   cy="50%"
-                  outerRadius={80}
-                  fill="#8884d8"
+                  innerRadius={58}
+                  outerRadius={88}
+                  paddingAngle={4}
                   dataKey="value"
                   label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  labelLine={false}
+                  stroke="transparent"
                 >
-                  {
-                    [0, 1].map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))
-                  }
+                  {registrationStatusData.map((entry, index) => <Cell key={entry.name} fill={pieColors[index]} />)}
                 </Pie>
                 <Tooltip />
-                <Legend />
               </PieChart>
-            </ResponsiveContainer>
+            </ResponsiveContainer>}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {registrationStatusData.map((item, index) => (
+                <div key={item.name} className="rounded-2xl border border-stone-200/80 bg-stone-50/80 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/55">
+                  <div className="flex items-center gap-2 text-sm text-stone-600 dark:text-slate-300">
+                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: pieColors[index] }} />{item.name}
+                  </div>
+                  {isLoading ? <Skeleton className="mt-2 h-7 w-16" /> : <p className="mt-2 text-2xl font-semibold text-stone-900 dark:text-white">{item.value}</p>}
+                </div>
+              ))}
+            </div>
           </CardContent>
         </Card>
 
         {/* Class Distribution */}
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-stone-200/80 bg-amber-50/70 dark:border-slate-700 dark:bg-amber-950/20">
             <CardTitle>Class Distribution</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
+            {isLoading ? <ChartSkeleton /> : <ResponsiveContainer width="100%" height={300} className="dashboard-chart">
               <BarChart data={classData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" />
-                <YAxis />
+                <defs><linearGradient id="classBarGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#f59e0b" /><stop offset="100%" stopColor="#f97316" /></linearGradient></defs>
+                <CartesianGrid strokeDasharray="4 8" vertical={false} />
+                <XAxis dataKey="name" tickLine={false} axisLine={false} />
+                <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
                 <Tooltip />
-                <Legend />
-                <Bar dataKey="students" fill="#8884d8" />
+                <Bar dataKey="students" fill="url(#classBarGradient)" radius={[12, 12, 4, 4]} maxBarSize={54} />
               </BarChart>
-            </ResponsiveContainer>
+            </ResponsiveContainer>}
+            <div className="mt-3 rounded-2xl border border-amber-200/70 bg-amber-50/65 px-4 py-3 text-sm text-stone-600 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-slate-300">
+              Highest enrolment: <span className="font-semibold text-stone-900 dark:text-white">{isLoading ? "Loading…" : classData[0]?.name ?? "No classes yet"}</span>
+            </div>
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2 mb-8">
+      <div className="grid gap-6 lg:grid-cols-2">
         {/* Upcoming Birthdays */}
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-stone-200/80 bg-rose-50/70 dark:border-slate-700 dark:bg-rose-950/20">
             <CardTitle>Upcoming Birthdays (Next 7 Days)</CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="space-y-2">
+            {isLoading ? <ListSkeleton /> : upcomingBirthdays.length > 0 ? <ul className="space-y-3">
               {upcomingBirthdays.map((person, index) => (
-                <li key={index} className="flex items-center space-x-2">
-                  <CakeIcon className="h-5 w-5 text-pink-500" />
-                  <span>{person.firstName} {person.surname} - {person.day} {person.month} (Turning {person.turningAge})</span>
+                <li key={index} className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200/70 bg-rose-50/55 px-4 py-3 dark:border-rose-900/45 dark:bg-rose-950/20">
+                  <span className="flex items-center gap-3 text-sm"><CakeIcon className="h-5 w-5 text-pink-500" />{person.firstName} {person.surname}</span>
+                  <span className="text-sm text-stone-500 dark:text-slate-400">{person.day} {person.month} • Turning {person.turningAge}</span>
                 </li>
               ))}
-            </ul>
+            </ul> : <EmptyState message="No birthdays in the next 7 days." />}
           </CardContent>
         </Card>
 
         {/* Outstanding Fees */}
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-stone-200/80 bg-orange-50/70 dark:border-slate-700 dark:bg-orange-950/20">
             <CardTitle>Outstanding Fees</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-4xl font-bold mb-4">{outstandingFeesPercentage.toFixed(2)}%</div>
-            <div className="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
-              <div className="bg-red-600 h-2.5 rounded-full" style={{ width: `${outstandingFeesPercentage}%` }}></div>
-            </div>
-            <p className="mt-2 text-sm text-gray-600">Total Outstanding: R {totalOutstanding.toFixed(2)}</p>
+            {isLoading ? <><Skeleton className="mb-5 h-12 w-32" /><Skeleton className="h-3 w-full" /><Skeleton className="mt-4 h-5 w-52" /></> : <>
+              <div className="mb-4 text-4xl font-bold text-stone-900 dark:text-white">{outstandingFeesPercentage.toFixed(2)}%</div>
+              <div className="h-3 w-full rounded-full bg-orange-100 dark:bg-slate-800"><motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(outstandingFeesPercentage, 100)}%` }} className="h-3 rounded-full bg-gradient-to-r from-orange-400 to-red-500" /></div>
+              <p className="mt-3 text-sm text-stone-600 dark:text-slate-300">Total Outstanding: {currencyFormatter.format(totalOutstanding)}</p>
+            </>}
           </CardContent>
         </Card>
       </div>
@@ -421,9 +478,9 @@ export default function Dashboard() {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Recent Transactions */}
         <Card className="lg:col-span-2 overflow-hidden">
-          <CardHeader className="bg-green-50 border-b">
+          <CardHeader className="border-b border-stone-200/80 bg-emerald-50/70 dark:border-slate-700 dark:bg-emerald-950/25">
             <div className="flex justify-between items-center">
-              <CardTitle className="text-xl font-semibold text-green-800">Recent Transactions</CardTitle>
+              <CardTitle className="text-xl font-semibold text-emerald-900 dark:text-emerald-100">Recent Transactions</CardTitle>
               <Select1 value={sortPeriod} onValueChange={setSortPeriod}>
                 <SelectTrigger className="w-[180px]">
                   <SelectValue1 placeholder="Sort by period" />
@@ -441,7 +498,7 @@ export default function Dashboard() {
           <CardContent className="p-0">
             <div className="max-h-[400px] overflow-auto">
               <Table>
-                <TableHeader className="bg-green-50 sticky top-0">
+                <TableHeader className="sticky top-0 bg-emerald-50/95 dark:bg-slate-900/95">
                   <TableRow>
                     <TableHead className="w-[180px]">Student</TableHead>
                     <TableHead>Age</TableHead>
@@ -451,8 +508,8 @@ export default function Dashboard() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredTransactions.map((transaction, index) => (
-                    <TableRow key={transaction.$id} className="hover:bg-green-50">
+                  {isLoading ? <TableLoadingRows columns={5} /> : filteredTransactions.map((transaction) => (
+                    <TableRow key={transaction.$id} className="hover:bg-emerald-50/65 dark:hover:bg-emerald-950/20">
                       <TableCell className="font-medium">{transaction.firstName} {transaction.surname}</TableCell>
                       <TableCell>
                         {students.find(student => student.$id === transaction.studentId)?.age || 'N/A'}
@@ -470,8 +527,8 @@ export default function Dashboard() {
 
         {/* Expenses */}
         <Card className="overflow-hidden">
-          <CardHeader className="bg-green-50 border-b">
-            <CardTitle className="text-xl font-semibold text-green-800">Expenses</CardTitle>
+          <CardHeader className="border-b border-stone-200/80 bg-amber-50/70 dark:border-slate-700 dark:bg-amber-950/20">
+            <CardTitle className="text-xl font-semibold text-amber-900 dark:text-amber-100">Expenses</CardTitle>
           </CardHeader>
           <CardContent className="p-4">
             <Tabs defaultValue="all">
@@ -507,27 +564,27 @@ export default function Dashboard() {
               <div className="max-h-[300px] overflow-auto">
                 <TabsContent value="all">
                   <Table>
-                    <TableHeader className="bg-green-50 sticky top-0">
+                    <TableHeader className="sticky top-0 bg-amber-50/95 dark:bg-slate-900/95">
                       <TableRow>
                         <TableHead>Type</TableHead>
                         <TableHead className="text-right">Total</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      <TableRow className="hover:bg-green-50">
+                      <TableRow className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20">
                         <TableCell>Grocery</TableCell>
-                        <TableCell className="text-right">R {filteredGrocery.reduce((acc, item) => acc + item.totalPaid, 0).toFixed(2)}</TableCell>
+                        <TableCell className="text-right">{isLoading ? <Skeleton className="ml-auto h-5 w-24" /> : currencyFormatter.format(filteredGrocery.reduce((acc, item) => acc + item.totalPaid, 0))}</TableCell>
                       </TableRow>
-                      <TableRow className="hover:bg-green-50">
+                      <TableRow className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20">
                         <TableCell>Petty Cash</TableCell>
-                        <TableCell className="text-right">R {filteredPettyCash.reduce((acc, item) => acc + item.price, 0).toFixed(2)}</TableCell>
+                        <TableCell className="text-right">{isLoading ? <Skeleton className="ml-auto h-5 w-24" /> : currencyFormatter.format(filteredPettyCash.reduce((acc, item) => acc + item.price, 0))}</TableCell>
                       </TableRow>
                     </TableBody>
                   </Table>
                 </TabsContent>
                 <TabsContent value="pettyCash">
                   <Table>
-                    <TableHeader className="bg-green-50 sticky top-0">
+                    <TableHeader className="sticky top-0 bg-amber-50/95 dark:bg-slate-900/95">
                       <TableRow>
                         <TableHead>Date</TableHead>
                         <TableHead>Description</TableHead>
@@ -536,7 +593,7 @@ export default function Dashboard() {
                     </TableHeader>
                     <TableBody>
                       {filteredPettyCash.map((item) => (
-                        <TableRow key={item.$id} className="hover:bg-green-50">
+                        <TableRow key={item.$id} className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20">
                           <TableCell>{new Date(item.date).toLocaleDateString()}</TableCell>
                           <TableCell>{item.itemName}</TableCell>
                           <TableCell className="text-right">R {item.price.toFixed(2)}</TableCell>
@@ -547,7 +604,7 @@ export default function Dashboard() {
                 </TabsContent>
                 <TabsContent value="grocery">
                   <Table>
-                    <TableHeader className="bg-green-50 sticky top-0">
+                    <TableHeader className="sticky top-0 bg-amber-50/95 dark:bg-slate-900/95">
                       <TableRow>
                         <TableHead>Date</TableHead>
                         <TableHead>Summary</TableHead>
@@ -556,7 +613,7 @@ export default function Dashboard() {
                     </TableHeader>
                     <TableBody>
                       {filteredGrocery.map((item) => (
-                        <TableRow key={item.$id} className="hover:bg-green-50">
+                        <TableRow key={item.$id} className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20">
                           <TableCell>{new Date(item.date).toLocaleDateString()}</TableCell>
                           <TableCell>{item.summery}</TableCell>
                           <TableCell className="text-right">R {item.totalPaid.toFixed(2)}</TableCell>
@@ -574,16 +631,59 @@ export default function Dashboard() {
   )
 }
 
-function QuickStatCard({ icon, title, value, color }: { icon: React.ReactNode, title: string, value: React.ReactNode, color: string }) {
+function SectionHeading({ eyebrow, title }: { eyebrow: string; title: string }) {
   return (
-    <Card className={`${color} text-white`}>
-      <CardHeader className="flex flex-row items-center justify-between pb-2">
-        <CardTitle className="text-lg font-medium">{title}</CardTitle>
-        {icon}
+    <div className="mb-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.24em] text-emerald-700/70 dark:text-emerald-300/70">{eyebrow}</p>
+      <h2 className="mt-1 text-2xl font-semibold text-stone-900 dark:text-slate-100">{title}</h2>
+    </div>
+  )
+}
+
+function HeroTotal({ label, value, loading }: { label: string; value: string; loading: boolean }) {
+  return (
+    <div className="rounded-2xl border border-emerald-800/70 bg-slate-950/20 px-4 py-3 backdrop-blur-sm">
+      <p className="text-xs uppercase tracking-[0.2em] text-emerald-50/65">{label}</p>
+      {loading ? <Skeleton className="mt-2 h-7 w-24 bg-emerald-950/70" /> : <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-2 text-2xl font-semibold">{value}</motion.p>}
+    </div>
+  )
+}
+
+function QuickStatCard({ icon, title, value, color, loading }: { icon: React.ReactNode; title: string; value: React.ReactNode; color: string; loading: boolean }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+    <Card className="h-full overflow-hidden">
+      <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <div>
+          <p className="text-xs uppercase tracking-[0.18em] text-stone-500 dark:text-slate-400">Overview</p>
+          <CardTitle className="mt-2 text-lg font-medium">{title}</CardTitle>
+        </div>
+        <span className={`rounded-2xl bg-gradient-to-br ${color} p-3 text-white shadow-lg`}>{icon}</span>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        {loading ? <Skeleton className="h-9 w-20" /> : <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="text-3xl font-bold">{value}</motion.div>}
       </CardContent>
     </Card>
+    </motion.div>
   )
+}
+
+function ChartSkeleton() {
+  return (
+    <div className="flex h-[300px] items-end gap-4 px-4 pb-4 pt-10">
+      {[44, 70, 52, 88, 64, 76].map((height, index) => <Skeleton key={index} className="flex-1" style={{ height: `${height}%` }} />)}
+    </div>
+  )
+}
+
+function ListSkeleton() {
+  return <div className="space-y-3">{[0, 1, 2].map((item) => <Skeleton key={item} className="h-14 w-full rounded-2xl" />)}</div>
+}
+
+function EmptyState({ message }: { message: string }) {
+  return <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50/70 px-4 py-10 text-center text-sm text-stone-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">{message}</div>
+}
+
+function TableLoadingRows({ columns }: { columns: number }) {
+  return <>{[0, 1, 2, 3].map((row) => <TableRow key={row}>{Array.from({ length: columns }, (_, column) => <TableCell key={column}><Skeleton className="h-5 w-full" /></TableCell>)}</TableRow>)}</>
 }
