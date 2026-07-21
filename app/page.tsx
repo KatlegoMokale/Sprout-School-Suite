@@ -1,293 +1,209 @@
 'use client'
 
-import React, { useState, useEffect, useMemo } from "react"
+import React, { useEffect, useMemo } from "react"
+import Link from "next/link"
 import { motion } from "framer-motion"
+import {
+  ArrowRight,
+  BookOpen,
+  CakeIcon,
+  CalendarIcon,
+  CheckCircle2,
+  Clock3,
+  GraduationCap,
+  ShieldCheck,
+  UserRoundCheck,
+  Users,
+} from "lucide-react"
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts"
+import { useDispatch, useSelector } from "react-redux"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
-import { Select1, SelectContent, SelectItem, SelectTrigger, SelectValue1 } from "@/components/ui/select"
-import { PiggyBank, ShoppingCart, DollarSign, TrendingUp, TrendingDown, CreditCard, GraduationCap, Users, BookOpen, CalendarIcon, CakeIcon } from 'lucide-react'
-import { Skeleton } from '@/components/ui/skeleton'
-import { AppDispatch } from '@/lib/store'
+import { AppDispatch } from "@/lib/store"
 import { fetchClasses, selectClasses, selectClassesStatus } from "@/lib/features/classes/classesSlice"
 import { fetchEvents, selectEvents, selectEventsStatus } from "@/lib/features/events/eventsSlice"
 import { fetchStudents, selectStudents, selectStudentsStatus } from "@/lib/features/students/studentsSlice"
 import { fetchStuff, selectStuff, selectStuffStatus } from "@/lib/features/stuff/stuffSlice"
 import { fetchTransactions, selectTransactions, selectTransactionsStatus } from "@/lib/features/transactions/transactionsSlice"
-import { fetchPettyCash, selectPettyCash, selectPettyCashStatus } from "@/lib/features/pettyCash/pettyCashSlice"
-import { fetchGroceries, selectGroceries, selectGroceriesStatus } from "@/lib/features/grocery/grocerySlice"
-import { fetchSchoolFeesSetup, selectSchoolFeesSetup, selectSchoolFeesSetupStatus } from '@/lib/features/schoolFeesSetup/schoolFeesSetupSlice'
-import { fetchStudentSchoolFees, selectStudentSchoolFees, selectStudentSchoolFeesStatus } from '@/lib/features/studentSchoolFees/studentSchoolFeesSlice'
-import { useDispatch, useSelector } from "react-redux"
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
-import { useGetStudentsQuery } from '@/lib/features/api/apiSlice'
-import { getStudentFeeRegistrationYear } from "@/lib/utils";
-import { getEffectiveStudentFeeRegistrations, isRegistrationMonthExempt } from "@/lib/fee-calculations";
+import { fetchSchoolFeesSetup, selectSchoolFeesSetup, selectSchoolFeesSetupStatus } from "@/lib/features/schoolFeesSetup/schoolFeesSetupSlice"
+import { fetchStudentSchoolFees, selectStudentSchoolFees, selectStudentSchoolFeesStatus } from "@/lib/features/studentSchoolFees/studentSchoolFeesSlice"
+import { calculateAccruedRegistrationBudget, getEffectiveStudentFeeRegistrations } from "@/lib/fee-calculations"
+import { getStudentFeeRegistrationYear } from "@/lib/utils"
 
-const currencyFormatter = new Intl.NumberFormat("en-ZA", {
-  style: "currency",
-  currency: "ZAR",
-  maximumFractionDigits: 2,
-});
+const paymentStatusColors = ["#0f766e", "#f59e0b", "#94a3b8"]
 
-const pieColors = ["#0f766e", "#f59e0b"];
+const transactionAllocationYear = (transaction: any) => {
+  const importedYear = Number(transaction.importYear)
+  if (Number.isInteger(importedYear)) return importedYear
+  const paymentYear = Number(String(transaction.paymentDate || "").slice(0, 4))
+  return Number.isInteger(paymentYear) ? paymentYear : 0
+}
 
-// Add this function before the Dashboard component
 export default function Dashboard() {
   const dispatch = useDispatch<AppDispatch>()
   const students = useSelector(selectStudents)
   const studentStatus = useSelector(selectStudentsStatus)
   const classes = useSelector(selectClasses)
   const classesStatus = useSelector(selectClassesStatus)
-  const stuff = useSelector(selectStuff)
-  const stuffStatus = useSelector(selectStuffStatus)
+  const staff = useSelector(selectStuff)
+  const staffStatus = useSelector(selectStuffStatus)
   const transactions = useSelector(selectTransactions)
   const transactionsStatus = useSelector(selectTransactionsStatus)
   const events = useSelector(selectEvents)
   const eventsStatus = useSelector(selectEventsStatus)
-  const pettyCash = useSelector(selectPettyCash)
-  const pettyCashStatus = useSelector(selectPettyCashStatus)
-  const grocery = useSelector(selectGroceries)
-  const groceryStatus = useSelector(selectGroceriesStatus)
   const schoolFeesSetup = useSelector(selectSchoolFeesSetup)
   const schoolFeesSetupStatus = useSelector(selectSchoolFeesSetupStatus)
   const studentSchoolFees = useSelector(selectStudentSchoolFees)
   const studentSchoolFeesStatus = useSelector(selectStudentSchoolFeesStatus)
 
-  const [sortPeriod, setSortPeriod] = useState("all")
-  const [isLoading, setIsLoading] = useState(true)
-
-  const {
-    data: studentsData,
-    isLoading: studentsLoading,
-    error: studentsError
-  } = useGetStudentsQuery({});
-
-  // Add useEffect hooks to fetch available data only
   useEffect(() => {
-    if (studentStatus === "idle") dispatch(fetchStudents());
-    if (classesStatus === "idle") dispatch(fetchClasses());
-    if (eventsStatus === "idle") dispatch(fetchEvents());
-    if (stuffStatus === "idle") dispatch(fetchStuff());
-    if (transactionsStatus === "idle") dispatch(fetchTransactions());
-    if (pettyCashStatus === "idle") dispatch(fetchPettyCash());
-    if (groceryStatus === "idle") dispatch(fetchGroceries());
-    if (schoolFeesSetupStatus === "idle") dispatch(fetchSchoolFeesSetup());
-    if (studentSchoolFeesStatus === "idle") dispatch(fetchStudentSchoolFees());
+    if (studentStatus === "idle") dispatch(fetchStudents())
+    if (classesStatus === "idle") dispatch(fetchClasses())
+    if (eventsStatus === "idle") dispatch(fetchEvents())
+    if (staffStatus === "idle") dispatch(fetchStuff())
+    if (transactionsStatus === "idle") dispatch(fetchTransactions())
+    if (schoolFeesSetupStatus === "idle") dispatch(fetchSchoolFeesSetup())
+    if (studentSchoolFeesStatus === "idle") dispatch(fetchStudentSchoolFees())
   }, [
     dispatch,
     studentStatus,
     classesStatus,
     eventsStatus,
-    stuffStatus,
+    staffStatus,
     transactionsStatus,
-    pettyCashStatus,
-    groceryStatus,
     schoolFeesSetupStatus,
     studentSchoolFeesStatus,
-  ]);
+  ])
 
-  useEffect(() => {
-    setIsLoading(
-      studentStatus === "loading" ||
-        classesStatus === "loading" ||
-        eventsStatus === "loading" ||
-        stuffStatus === "loading" ||
-        transactionsStatus === "loading" ||
-        pettyCashStatus === "loading" ||
-        groceryStatus === "loading" ||
-        schoolFeesSetupStatus === "loading" ||
-        studentSchoolFeesStatus === "loading"
-    );
-  }, [
+  const isLoading = [
     studentStatus,
     classesStatus,
     eventsStatus,
-    stuffStatus,
+    staffStatus,
     transactionsStatus,
-    pettyCashStatus,
-    groceryStatus,
     schoolFeesSetupStatus,
     studentSchoolFeesStatus,
-  ]);
-
-  // Calculate financial data from existing data
-  const totalRevenue = useMemo(
-    () =>
-      transactions.reduce((sum, t) => {
-        const method = String(t.paymentMethod || "").toLowerCase();
-        if (method.startsWith("competition credit")) return sum;
-        return sum + (t.amount || 0);
-      }, 0),
-    [transactions]
-  );
-  
-  const totalIncome = totalRevenue;
-  
-  const totalExpenses = useMemo(() => 
-    pettyCash.reduce((sum, p) => sum + p.price, 0) + 
-    grocery.reduce((sum, g) => sum + g.totalPaid, 0), 
-    [pettyCash, grocery]
-  );
-  
-  const totalOutstanding = useMemo(() => {
-    const now = new Date();
-    const endOfToday = new Date(now);
-    endOfToday.setHours(23, 59, 59, 999);
-
-    const generateAccruedBalance = (studentId: string) => {
-      const fees = getEffectiveStudentFeeRegistrations(
-        studentSchoolFees.filter((fee) => fee.studentId === studentId)
-      )
-        .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
-
-      const studentTransactions = transactions.filter((t) => {
-        const paymentDate = new Date(t.paymentDate);
-        return t.studentId === studentId && !Number.isNaN(paymentDate.getTime());
-      });
-
-      const items: { date: string; debit: number; credit: number }[] = [];
-
-      fees.forEach((fee) => {
-        const startDate = new Date(fee.startDate);
-        const endDate = new Date(fee.endDate);
-        if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || startDate > endOfToday) return;
-
-        const plan = schoolFeesSetup.find((setup) => setup.$id === fee.schoolFeesRegId);
-        if (plan?.registrationFee) {
-          items.push({ date: startDate.toISOString(), debit: plan.registrationFee, credit: 0 });
-        }
-
-        if (fee.competitionWinner) {
-          const compCredit = Math.max(0, (fee.totalFees || 0) - Number(plan?.registrationFee || 0));
-          if (compCredit > 0) {
-            items.push({ date: startDate.toISOString(), debit: 0, credit: compCredit });
-          }
-          return;
-        }
-
-        if (!isRegistrationMonthExempt(fee, startDate)) {
-          items.push({ date: startDate.toISOString(), debit: fee.fees, credit: 0 });
-        }
-        const cursor = new Date(startDate);
-        cursor.setMonth(cursor.getMonth() + 1);
-        while (cursor <= endDate && cursor <= endOfToday) {
-          if (!isRegistrationMonthExempt(fee, cursor)) {
-            items.push({ date: cursor.toISOString(), debit: fee.fees, credit: 0 });
-          }
-          cursor.setMonth(cursor.getMonth() + 1);
-        }
-      });
-
-      studentTransactions.forEach((t) => {
-        items.push({ date: new Date(t.paymentDate).toISOString(), debit: 0, credit: t.amount || 0 });
-      });
-
-      items.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-      return items.reduce((sum, item) => sum + item.debit - item.credit, 0);
-    };
-
-    return students.reduce((sum, student) => sum + generateAccruedBalance(student.$id), 0);
-  }, [students, studentSchoolFees, transactions, schoolFeesSetup]);
-
-  const summaryCards = [
-    { title: "Total Revenue", amount: totalRevenue, icon: DollarSign },
-    { title: "Total Income", amount: totalIncome, icon: TrendingUp },
-    { title: "Total Expenses", amount: totalExpenses, icon: TrendingDown },
-    { title: "Total Outstanding", amount: totalOutstanding, icon: CreditCard },
-  ]
-
-  const filterDataByPeriod = (data: any[], period: string) => {
-    const now = new Date()
-    const startDate = new Date()
-    
-    switch (period) {
-      case 'day':
-        startDate.setHours(0, 0, 0, 0)
-        break
-      case 'week':
-        startDate.setDate(now.getDate() - 7)
-        break
-      case 'month':
-        startDate.setMonth(now.getMonth() - 1)
-        break
-      case 'year':
-        startDate.setFullYear(now.getFullYear() - 1)
-        break
-      default:
-        return data
-    }
-
-    return data.filter(item => new Date(item.paymentDate || item.date) >= startDate)
-  }
-
-  const filteredTransactions = filterDataByPeriod(transactions, sortPeriod)
-  const filteredPettyCash = filterDataByPeriod(pettyCash, sortPeriod)
-  const filteredGrocery = filterDataByPeriod(grocery, sortPeriod)
+  ].some((status) => status === "idle" || status === "loading")
+  const hasError = [
+    studentStatus,
+    classesStatus,
+    eventsStatus,
+    staffStatus,
+    transactionsStatus,
+    schoolFeesSetupStatus,
+    studentSchoolFeesStatus,
+  ].some((status) => status === "failed")
 
   const currentYear = new Date().getFullYear()
-  const registeredStudentIds = new Set(
-    studentSchoolFees
-      .filter((fee) => getStudentFeeRegistrationYear(fee) === currentYear)
-      .map((fee) => fee.studentId)
+  const effectiveCurrentRegistrations = useMemo(
+    () =>
+      getEffectiveStudentFeeRegistrations(
+        studentSchoolFees.filter((registration) => getStudentFeeRegistrationYear(registration) === currentYear)
+      ),
+    [studentSchoolFees, currentYear]
   )
+  const currentYearTransactions = useMemo(
+    () => transactions.filter((transaction) => transactionAllocationYear(transaction) === currentYear),
+    [transactions, currentYear]
+  )
+
+  const paymentStatus = useMemo(() => {
+    const paymentsByStudent = new Map<string, number>()
+    currentYearTransactions.forEach((transaction) => {
+      const method = String(transaction.paymentMethod || "").toLowerCase()
+      if (method.startsWith("competition credit")) return
+      paymentsByStudent.set(
+        transaction.studentId,
+        (paymentsByStudent.get(transaction.studentId) || 0) + Math.max(0, Number(transaction.amount || 0))
+      )
+    })
+
+    const balances = new Map<string, number>()
+    effectiveCurrentRegistrations.forEach((registration) => {
+      const plan = schoolFeesSetup.find((item) => item.$id === registration.schoolFeesRegId)
+      const accrued = calculateAccruedRegistrationBudget(registration, plan).totalFees
+      balances.set(registration.studentId, accrued - (paymentsByStudent.get(registration.studentId) || 0))
+    })
+
+    const paidStudentIds = new Set(
+      [...balances.entries()].filter(([, balance]) => balance <= 0).map(([studentId]) => studentId)
+    )
+    const outstandingStudentIds = new Set(
+      [...balances.entries()].filter(([, balance]) => balance > 0).map(([studentId]) => studentId)
+    )
+
+    return { balances, paidStudentIds, outstandingStudentIds }
+  }, [currentYearTransactions, effectiveCurrentRegistrations, schoolFeesSetup])
+
+  const registeredStudentIds = new Set(effectiveCurrentRegistrations.map((registration) => registration.studentId))
   const registeredStudents = students.filter((student) => registeredStudentIds.has(student.$id))
   const unregisteredStudents = students.filter((student) => !registeredStudentIds.has(student.$id))
+  const specialArrangementCount = effectiveCurrentRegistrations.filter(
+    (registration) =>
+      registration.competitionWinner ||
+      registration.fullExemption ||
+      Boolean(registration.exemptedMonths?.length) ||
+      (registration.discountType && registration.discountType !== "none" && Number(registration.discountValue || 0) > 0)
+  ).length
 
-  const classData = classes.map(cls => ({
-    name: cls.name,
-    students: students.filter(student => student.studentClass === cls.$id).length
-  })).sort((a, b) => b.students - a.students)
-
-  const upcomingBirthdays = [...students, ...stuff]
-    .filter(person => {
-      const birthday = new Date(person.dateOfBirth)
-      const today = new Date()
-      const nextWeek = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000)
-      birthday.setFullYear(today.getFullYear())
-      return birthday >= today && birthday <= nextWeek
-    })
-    .sort((a, b) => new Date(a.dateOfBirth).getTime() - new Date(b.dateOfBirth).getTime())
-    .map(person => {
-      const birthday = new Date(person.dateOfBirth)
-      const today = new Date()
-      const currentYear = today.getFullYear()
-      const birthYear = birthday.getFullYear()
-      const age = currentYear - birthYear
-      const day = birthday.getDate()
-      const month = birthday.toLocaleString('default', { month: 'short' })
-      return {
-        ...person,
-        turningAge: age + 1,
-        day,
-        month
-      }
-    })
-
-  const outstandingFeesPercentage = totalOutstanding 
-    ? (totalOutstanding / (totalRevenue + totalOutstanding)) * 100 
-    : 0;
-
-  const registrationStatusData = [
-    { name: "Registered", value: registeredStudents.length },
-    { name: "Unregistered", value: unregisteredStudents.length },
+  const paymentStatusData = [
+    { name: "Paid / current", value: paymentStatus.paidStudentIds.size },
+    { name: "Needs follow-up", value: paymentStatus.outstandingStudentIds.size },
+    { name: "Not registered", value: unregisteredStudents.length },
   ]
+  const classData = classes
+    .map((classroom) => ({
+      name: classroom.name,
+      students: students.filter((student) => student.studentClass === classroom.$id).length,
+    }))
+    .sort((left, right) => right.students - left.students)
 
-  // Comment out the useEffect that tries to fetch student school fees
-  // useEffect(() => {
-  //   if (studentSchoolFeesStatus === 'idle') dispatch(fetchStudentSchoolFees());
-  // }, [dispatch, studentSchoolFeesStatus]);
+  const upcomingBirthdays = [...students, ...staff]
+    .flatMap((person) => {
+      const originalBirthday = new Date(person.dateOfBirth)
+      if (Number.isNaN(originalBirthday.getTime())) return []
+      const today = new Date()
+      const birthday = new Date(today.getFullYear(), originalBirthday.getMonth(), originalBirthday.getDate())
+      if (birthday < today) birthday.setFullYear(today.getFullYear() + 1)
+      const nextWeek = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000)
+      if (birthday > nextWeek) return []
+      return [{
+        ...person,
+        turningAge: birthday.getFullYear() - originalBirthday.getFullYear(),
+        day: birthday.getDate(),
+        month: birthday.toLocaleString("en-ZA", { month: "short" }),
+      }]
+    })
+    .sort((left, right) => left.day - right.day)
 
-  if (studentsError) {
+  const recentPaymentActivity = [...currentYearTransactions]
+    .sort((left, right) => new Date(right.paymentDate).getTime() - new Date(left.paymentDate).getTime())
+    .slice(0, 8)
+  const getStudentName = (studentId: string) => {
+    const student = students.find((item) => item.$id === studentId)
+    return student ? `${student.firstName} ${student.surname}` : "Unknown student"
+  }
+
+  if (hasError) {
     return (
       <Card className="border-red-200 bg-red-50/90 dark:border-red-900/70 dark:bg-red-950/35">
         <CardContent className="p-6 text-sm text-red-700 dark:text-red-200">
           The dashboard data could not be loaded. Please refresh the page and try again.
         </CardContent>
       </Card>
-    );
+    )
   }
 
   return (
@@ -301,129 +217,67 @@ export default function Dashboard() {
         <div className="absolute bottom-[-3rem] left-[-2rem] h-40 w-40 rounded-full bg-amber-300/15 blur-3xl" />
         <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl">
-            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.28em] text-emerald-100/75">School operations overview</p>
-            <h1 className="mb-3 pt-0 text-4xl text-white sm:text-5xl">Your daycare at a glance.</h1>
+            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.28em] text-emerald-100/75">Daily operations overview</p>
+            <h1 className="mb-3 pt-0 text-4xl text-white sm:text-5xl">Everything needing attention today.</h1>
             <p className="max-w-xl text-sm text-emerald-50/80 sm:text-base">
-              Track enrolment, fee collection, staffing, and daily operations from one clear workspace.
+              Monitor enrolment, payment participation, classrooms, staff, and upcoming moments without exposing financial values.
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-3 lg:min-w-[430px]">
-            <HeroTotal label="Revenue" loading={isLoading || studentsLoading} value={currencyFormatter.format(totalRevenue)} />
-            <HeroTotal label="Students" loading={isLoading || studentsLoading} value={students.length.toLocaleString()} />
-            <HeroTotal label="Outstanding" loading={isLoading || studentsLoading} value={currencyFormatter.format(totalOutstanding)} />
+            <HeroTotal label="Students" loading={isLoading} value={students.length.toLocaleString()} />
+            <HeroTotal label="Registered" loading={isLoading} value={registeredStudents.length.toLocaleString()} />
+            <HeroTotal label="Paid / current" loading={isLoading} value={paymentStatus.paidStudentIds.size.toLocaleString()} />
           </div>
         </div>
       </motion.section>
-      
-      {/* Quick Stats */}
+
       <section>
         <SectionHeading eyebrow="Live overview" title="Daycare totals" />
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
-        <QuickStatCard
-          icon={<GraduationCap className="h-6 w-6" />}
-          title="Total Students"
-          value={students.length}
-          color="from-sky-500 to-cyan-400"
-          loading={isLoading || studentsLoading}
-        />
-        <QuickStatCard
-          icon={<Users className="h-6 w-6" />}
-          title="Total Teachers"
-          value={stuff.length}
-          color="from-fuchsia-500 to-rose-400"
-          loading={isLoading}
-        />
-        <QuickStatCard
-          icon={<BookOpen className="h-6 w-6" />}
-          title="Total Classes"
-          value={classes.length}
-          color="from-orange-500 to-amber-400"
-          loading={isLoading}
-        />
-        <QuickStatCard
-          icon={<CalendarIcon className="h-6 w-6" />}
-          title="Upcoming Events"
-          value={events.length}
-          color="from-emerald-500 to-lime-400"
-          loading={isLoading}
-        />
+          <QuickStatCard icon={<GraduationCap className="h-6 w-6" />} title="Total Students" value={students.length} color="from-sky-500 to-cyan-400" loading={isLoading} />
+          <QuickStatCard icon={<Users className="h-6 w-6" />} title="Staff Members" value={staff.length} color="from-fuchsia-500 to-rose-400" loading={isLoading} />
+          <QuickStatCard icon={<BookOpen className="h-6 w-6" />} title="Active Classes" value={classes.length} color="from-orange-500 to-amber-400" loading={isLoading} />
+          <QuickStatCard icon={<CalendarIcon className="h-6 w-6" />} title="Upcoming Events" value={events.length} color="from-emerald-500 to-lime-400" loading={isLoading} />
         </div>
       </section>
 
-      {/* Financial Summary */}
       <section>
-        <SectionHeading eyebrow="Financial health" title="Income and balances" />
+        <SectionHeading eyebrow="Fee participation" title={`${currentYear} account readiness`} />
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
-        {summaryCards.map((card, index) => (
-          <motion.div
-            key={card.title}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: index * 0.1 }}
-          >
-            <Card className="overflow-hidden border-slate-700 bg-gradient-to-br from-slate-950 via-emerald-950 to-emerald-900 text-white dark:border-slate-700">
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.2em] text-emerald-100/55">Finance</p>
-                  <CardTitle className="mt-2 text-lg font-medium text-white">{card.title}</CardTitle>
-                </div>
-                <div className="rounded-2xl border border-emerald-800/70 bg-emerald-950/50 p-3">
-                  <card.icon className="h-5 w-5 opacity-90" />
-                </div>
-              </CardHeader>
-              <CardContent>
-                {isLoading ? <Skeleton className="h-9 w-36 bg-slate-800" /> : <div className="text-3xl font-bold">{currencyFormatter.format(card.amount)}</div>}
-              </CardContent>
-            </Card>
-          </motion.div>
-        ))}
+          <InsightCard icon={UserRoundCheck} title="Registered" value={registeredStudents.length} detail="Students with a current-year registration" tone="emerald" loading={isLoading} />
+          <InsightCard icon={CheckCircle2} title="Paid / Current" value={paymentStatus.paidStudentIds.size} detail="No accrued balance requiring follow-up" tone="blue" loading={isLoading} />
+          <InsightCard icon={Clock3} title="Needs Follow-up" value={paymentStatus.outstandingStudentIds.size} detail="Accounts requiring an admin check-in" tone="amber" loading={isLoading} />
+          <InsightCard icon={ShieldCheck} title="Special Arrangements" value={specialArrangementCount} detail="Discount, exemption, or competition rules" tone="purple" loading={isLoading} />
         </div>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Registration Status */}
         <Card className="overflow-hidden">
           <CardHeader className="border-b border-stone-200/80 bg-emerald-50/70 dark:border-slate-700 dark:bg-emerald-950/25">
-            <CardTitle>Student Registration Status ({currentYear})</CardTitle>
+            <CardTitle>Payment Participation ({currentYear})</CardTitle>
           </CardHeader>
           <CardContent>
             {isLoading ? <ChartSkeleton /> : <ResponsiveContainer width="100%" height={300} className="dashboard-chart">
               <PieChart>
-                <Pie
-                  data={registrationStatusData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={58}
-                  outerRadius={88}
-                  paddingAngle={4}
-                  dataKey="value"
-                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                  labelLine={false}
-                  stroke="transparent"
-                >
-                  {registrationStatusData.map((entry, index) => <Cell key={entry.name} fill={pieColors[index]} />)}
+                <Pie data={paymentStatusData} cx="50%" cy="50%" innerRadius={58} outerRadius={88} paddingAngle={4} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine={false} stroke="transparent">
+                  {paymentStatusData.map((entry, index) => <Cell key={entry.name} fill={paymentStatusColors[index]} />)}
                 </Pie>
-                <Tooltip />
+                <Tooltip formatter={(value: number) => [`${value} students`, "Count"]} />
               </PieChart>
             </ResponsiveContainer>}
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {registrationStatusData.map((item, index) => (
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              {paymentStatusData.map((item, index) => (
                 <div key={item.name} className="rounded-2xl border border-stone-200/80 bg-stone-50/80 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/55">
-                  <div className="flex items-center gap-2 text-sm text-stone-600 dark:text-slate-300">
-                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: pieColors[index] }} />{item.name}
-                  </div>
-                  {isLoading ? <Skeleton className="mt-2 h-7 w-16" /> : <p className="mt-2 text-2xl font-semibold text-stone-900 dark:text-white">{item.value}</p>}
+                  <div className="flex items-center gap-2 text-sm text-stone-600 dark:text-slate-300"><span className="h-3 w-3 rounded-full" style={{ backgroundColor: paymentStatusColors[index] }} />{item.name}</div>
+                  {isLoading ? <Skeleton className="mt-2 h-7 w-16" /> : <p className="mt-2 text-2xl font-semibold">{item.value}</p>}
                 </div>
               ))}
             </div>
           </CardContent>
         </Card>
 
-        {/* Class Distribution */}
         <Card className="overflow-hidden">
-          <CardHeader className="border-b border-stone-200/80 bg-amber-50/70 dark:border-slate-700 dark:bg-amber-950/20">
-            <CardTitle>Class Distribution</CardTitle>
-          </CardHeader>
+          <CardHeader className="border-b border-stone-200/80 bg-amber-50/70 dark:border-slate-700 dark:bg-amber-950/20"><CardTitle>Class Distribution</CardTitle></CardHeader>
           <CardContent>
             {isLoading ? <ChartSkeleton /> : <ResponsiveContainer width="100%" height={300} className="dashboard-chart">
               <BarChart data={classData}>
@@ -431,7 +285,7 @@ export default function Dashboard() {
                 <CartesianGrid strokeDasharray="4 8" vertical={false} />
                 <XAxis dataKey="name" tickLine={false} axisLine={false} />
                 <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
-                <Tooltip />
+                <Tooltip formatter={(value: number) => [`${value} students`, "Enrolled"]} />
                 <Bar dataKey="students" fill="url(#classBarGradient)" radius={[12, 12, 4, 4]} maxBarSize={54} />
               </BarChart>
             </ResponsiveContainer>}
@@ -443,237 +297,88 @@ export default function Dashboard() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Upcoming Birthdays */}
         <Card className="overflow-hidden">
-          <CardHeader className="border-b border-stone-200/80 bg-rose-50/70 dark:border-slate-700 dark:bg-rose-950/20">
-            <CardTitle>Upcoming Birthdays (Next 7 Days)</CardTitle>
-          </CardHeader>
+          <CardHeader className="border-b border-stone-200/80 bg-rose-50/70 dark:border-slate-700 dark:bg-rose-950/20"><CardTitle>Upcoming Birthdays (Next 7 Days)</CardTitle></CardHeader>
           <CardContent>
-            {isLoading ? <ListSkeleton /> : upcomingBirthdays.length > 0 ? <ul className="space-y-3">
-              {upcomingBirthdays.map((person, index) => (
-                <li key={index} className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200/70 bg-rose-50/55 px-4 py-3 dark:border-rose-900/45 dark:bg-rose-950/20">
+            {isLoading ? <ListSkeleton /> : upcomingBirthdays.length > 0 ? (
+              <ul className="space-y-3">{upcomingBirthdays.map((person, index) => (
+                <li key={`${person.firstName}-${person.surname}-${index}`} className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200/70 bg-rose-50/55 px-4 py-3 dark:border-rose-900/45 dark:bg-rose-950/20">
                   <span className="flex items-center gap-3 text-sm"><CakeIcon className="h-5 w-5 text-pink-500" />{person.firstName} {person.surname}</span>
                   <span className="text-sm text-stone-500 dark:text-slate-400">{person.day} {person.month} • Turning {person.turningAge}</span>
                 </li>
-              ))}
-            </ul> : <EmptyState message="No birthdays in the next 7 days." />}
+              ))}</ul>
+            ) : <EmptyState message="No birthdays in the next 7 days." />}
           </CardContent>
         </Card>
 
-        {/* Outstanding Fees */}
         <Card className="overflow-hidden">
-          <CardHeader className="border-b border-stone-200/80 bg-orange-50/70 dark:border-slate-700 dark:bg-orange-950/20">
-            <CardTitle>Outstanding Fees</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? <><Skeleton className="mb-5 h-12 w-32" /><Skeleton className="h-3 w-full" /><Skeleton className="mt-4 h-5 w-52" /></> : <>
-              <div className="mb-4 text-4xl font-bold text-stone-900 dark:text-white">{outstandingFeesPercentage.toFixed(2)}%</div>
-              <div className="h-3 w-full rounded-full bg-orange-100 dark:bg-slate-800"><motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(outstandingFeesPercentage, 100)}%` }} className="h-3 rounded-full bg-gradient-to-r from-orange-400 to-red-500" /></div>
-              <p className="mt-3 text-sm text-stone-600 dark:text-slate-300">Total Outstanding: {currencyFormatter.format(totalOutstanding)}</p>
-            </>}
+          <CardHeader className="border-b border-stone-200/80 bg-sky-50/70 dark:border-slate-700 dark:bg-sky-950/20"><CardTitle>Admin Focus</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <AdminAction label="Payment follow-ups" count={paymentStatus.outstandingStudentIds.size} href="/school-fees" detail="Review accounts needing attention" />
+            <AdminAction label="Registration follow-ups" count={unregisteredStudents.length} href="/students/registration" detail={`Complete ${currentYear} registrations`} />
+            <AdminAction label="Classes with no students" count={classData.filter((item) => item.students === 0).length} href="/manage-school" detail="Review unused or new classrooms" />
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Recent Transactions */}
-        <Card className="lg:col-span-2 overflow-hidden">
-          <CardHeader className="border-b border-stone-200/80 bg-emerald-50/70 dark:border-slate-700 dark:bg-emerald-950/25">
-            <div className="flex justify-between items-center">
-              <CardTitle className="text-xl font-semibold text-emerald-900 dark:text-emerald-100">Recent Transactions</CardTitle>
-              <Select1 value={sortPeriod} onValueChange={setSortPeriod}>
-                <SelectTrigger className="w-[180px]">
-                  <SelectValue1 placeholder="Sort by period" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Time</SelectItem>
-                  <SelectItem value="day">Today</SelectItem>
-                  <SelectItem value="week">This Week</SelectItem>
-                  <SelectItem value="month">This Month</SelectItem>
-                  <SelectItem value="year">This Year</SelectItem>
-                </SelectContent>
-              </Select1>
-            </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="max-h-[400px] overflow-auto">
-              <Table>
-                <TableHeader className="sticky top-0 bg-emerald-50/95 dark:bg-slate-900/95">
-                  <TableRow>
-                    <TableHead className="w-[180px]">Student</TableHead>
-                    <TableHead>Age</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b border-stone-200/80 bg-emerald-50/70 dark:border-slate-700 dark:bg-emerald-950/25">
+          <div className="flex items-center justify-between gap-4"><CardTitle>Recent Payment Activity</CardTitle><Link href="/finances" className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-900 dark:text-emerald-300">Open financial analytics <ArrowRight className="h-4 w-4" /></Link></div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader className="bg-emerald-50/80 dark:bg-slate-900"><TableRow><TableHead>Student</TableHead><TableHead>Payment Type</TableHead><TableHead>Fee Period</TableHead><TableHead>Date Recorded</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {isLoading ? <TableLoadingRows columns={5} /> : recentPaymentActivity.length > 0 ? recentPaymentActivity.map((transaction: any) => {
+                const paymentDate = new Date(transaction.paymentDate)
+                const isPrepaid = !Number.isNaN(paymentDate.getTime()) && paymentDate > new Date()
+                return (
+                  <TableRow key={transaction.$id} className="hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20">
+                    <TableCell className="font-medium">{getStudentName(transaction.studentId)}</TableCell>
+                    <TableCell className="capitalize">{String(transaction.feeType || "school-fees").replace(/-/g, " ")}</TableCell>
+                    <TableCell>{transaction.importPeriod === "REGISTRATION" ? "Registration" : transaction.importPeriod ? `Month ${transaction.importPeriod}` : currentYear}</TableCell>
+                    <TableCell>{paymentDate.toLocaleDateString("en-ZA")}</TableCell>
+                    <TableCell><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${isPrepaid ? "bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-200" : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200"}`}>{isPrepaid ? "Prepaid" : "Recorded"}</span></TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isLoading ? <TableLoadingRows columns={5} /> : filteredTransactions.map((transaction) => (
-                    <TableRow key={transaction.$id} className="hover:bg-emerald-50/65 dark:hover:bg-emerald-950/20">
-                      <TableCell className="font-medium">{transaction.firstName} {transaction.surname}</TableCell>
-                      <TableCell>
-                        {students.find(student => student.$id === transaction.studentId)?.age || 'N/A'}
-                      </TableCell>
-                      <TableCell>{transaction.paymentMethod}</TableCell>
-                      <TableCell>{new Date(transaction.paymentDate).toLocaleDateString()}</TableCell>
-                      <TableCell className="text-right">R {transaction.amount.toFixed(2)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Expenses */}
-        <Card className="overflow-hidden">
-          <CardHeader className="border-b border-stone-200/80 bg-amber-50/70 dark:border-slate-700 dark:bg-amber-950/20">
-            <CardTitle className="text-xl font-semibold text-amber-900 dark:text-amber-100">Expenses</CardTitle>
-          </CardHeader>
-          <CardContent className="p-4">
-            <Tabs defaultValue="all">
-              <TabsList className="grid w-full grid-cols-3 mb-4">
-                <TabsTrigger value="all">All</TabsTrigger>
-                <TabsTrigger value="pettyCash">Petty Cash</TabsTrigger>
-                <TabsTrigger value="grocery">Grocery</TabsTrigger>
-              </TabsList>
-              <div className="mb-4 flex justify-between">
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <Button size="sm" variant="outline">
-                      <PiggyBank className="h-4 w-4 mr-2" />
-                      Petty Cash
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    {/* Petty Cash form would go here */}
-                  </DialogContent>
-                </Dialog>
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <Button size="sm" variant="outline">
-                      <ShoppingCart className="h-4 w-4 mr-2" />
-                      Grocery
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    {/* Grocery form would go here */}
-                  </DialogContent>
-                </Dialog>
-              </div>
-              <div className="max-h-[300px] overflow-auto">
-                <TabsContent value="all">
-                  <Table>
-                    <TableHeader className="sticky top-0 bg-amber-50/95 dark:bg-slate-900/95">
-                      <TableRow>
-                        <TableHead>Type</TableHead>
-                        <TableHead className="text-right">Total</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      <TableRow className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20">
-                        <TableCell>Grocery</TableCell>
-                        <TableCell className="text-right">{isLoading ? <Skeleton className="ml-auto h-5 w-24" /> : currencyFormatter.format(filteredGrocery.reduce((acc, item) => acc + item.totalPaid, 0))}</TableCell>
-                      </TableRow>
-                      <TableRow className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20">
-                        <TableCell>Petty Cash</TableCell>
-                        <TableCell className="text-right">{isLoading ? <Skeleton className="ml-auto h-5 w-24" /> : currencyFormatter.format(filteredPettyCash.reduce((acc, item) => acc + item.price, 0))}</TableCell>
-                      </TableRow>
-                    </TableBody>
-                  </Table>
-                </TabsContent>
-                <TabsContent value="pettyCash">
-                  <Table>
-                    <TableHeader className="sticky top-0 bg-amber-50/95 dark:bg-slate-900/95">
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Description</TableHead>
-                        <TableHead className="text-right">Amount</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredPettyCash.map((item) => (
-                        <TableRow key={item.$id} className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20">
-                          <TableCell>{new Date(item.date).toLocaleDateString()}</TableCell>
-                          <TableCell>{item.itemName}</TableCell>
-                          <TableCell className="text-right">R {item.price.toFixed(2)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TabsContent>
-                <TabsContent value="grocery">
-                  <Table>
-                    <TableHeader className="sticky top-0 bg-amber-50/95 dark:bg-slate-900/95">
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Summary</TableHead>
-                        <TableHead className="text-right">Amount</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredGrocery.map((item) => (
-                        <TableRow key={item.$id} className="hover:bg-amber-50/60 dark:hover:bg-amber-950/20">
-                          <TableCell>{new Date(item.date).toLocaleDateString()}</TableCell>
-                          <TableCell>{item.summery}</TableCell>
-                          <TableCell className="text-right">R {item.totalPaid.toFixed(2)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TabsContent>
-              </div>
-            </Tabs>
-          </CardContent>
-        </Card>
-      </div>
+                )
+              }) : <TableRow><TableCell colSpan={5} className="py-10 text-center text-stone-500">No payment activity recorded for {currentYear}.</TableCell></TableRow>}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </div>
   )
 }
 
 function SectionHeading({ eyebrow, title }: { eyebrow: string; title: string }) {
-  return (
-    <div className="mb-4">
-      <p className="text-xs font-semibold uppercase tracking-[0.24em] text-emerald-700/70 dark:text-emerald-300/70">{eyebrow}</p>
-      <h2 className="mt-1 text-2xl font-semibold text-stone-900 dark:text-slate-100">{title}</h2>
-    </div>
-  )
+  return <div className="mb-4"><p className="text-xs font-semibold uppercase tracking-[0.24em] text-emerald-700/70 dark:text-emerald-300/70">{eyebrow}</p><h2 className="mt-1 text-2xl font-semibold text-stone-900 dark:text-slate-100">{title}</h2></div>
 }
 
 function HeroTotal({ label, value, loading }: { label: string; value: string; loading: boolean }) {
-  return (
-    <div className="rounded-2xl border border-emerald-800/70 bg-slate-950/20 px-4 py-3 backdrop-blur-sm">
-      <p className="text-xs uppercase tracking-[0.2em] text-emerald-50/65">{label}</p>
-      {loading ? <Skeleton className="mt-2 h-7 w-24 bg-emerald-950/70" /> : <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-2 text-2xl font-semibold">{value}</motion.p>}
-    </div>
-  )
+  return <div className="rounded-2xl border border-emerald-800/70 bg-slate-950/20 px-4 py-3 backdrop-blur-sm"><p className="text-xs uppercase tracking-[0.2em] text-emerald-50/65">{label}</p>{loading ? <Skeleton className="mt-2 h-7 w-24 bg-emerald-950/70" /> : <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-2 text-2xl font-semibold">{value}</motion.p>}</div>
 }
 
 function QuickStatCard({ icon, title, value, color, loading }: { icon: React.ReactNode; title: string; value: React.ReactNode; color: string; loading: boolean }) {
-  return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-    <Card className="h-full overflow-hidden">
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-stone-500 dark:text-slate-400">Overview</p>
-          <CardTitle className="mt-2 text-lg font-medium">{title}</CardTitle>
-        </div>
-        <span className={`rounded-2xl bg-gradient-to-br ${color} p-3 text-white shadow-lg`}>{icon}</span>
-      </CardHeader>
-      <CardContent>
-        {loading ? <Skeleton className="h-9 w-20" /> : <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="text-3xl font-bold">{value}</motion.div>}
-      </CardContent>
-    </Card>
-    </motion.div>
-  )
+  return <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}><Card className="h-full overflow-hidden"><CardHeader className="flex flex-row items-center justify-between pb-3"><div><p className="text-xs uppercase tracking-[0.18em] text-stone-500 dark:text-slate-400">Overview</p><CardTitle className="mt-2 text-lg font-medium">{title}</CardTitle></div><span className={`rounded-2xl bg-gradient-to-br ${color} p-3 text-white shadow-lg`}>{icon}</span></CardHeader><CardContent>{loading ? <Skeleton className="h-9 w-20" /> : <div className="text-3xl font-bold">{value}</div>}</CardContent></Card></motion.div>
+}
+
+const insightTones = {
+  emerald: "from-emerald-500 to-teal-400",
+  blue: "from-blue-500 to-cyan-400",
+  amber: "from-amber-500 to-orange-400",
+  purple: "from-violet-500 to-fuchsia-400",
+}
+
+function InsightCard({ icon: Icon, title, value, detail, tone, loading }: { icon: React.ComponentType<{ className?: string }>; title: string; value: number; detail: string; tone: keyof typeof insightTones; loading: boolean }) {
+  return <Card className="overflow-hidden"><CardContent className="flex items-start gap-4 p-5"><span className={`rounded-2xl bg-gradient-to-br ${insightTones[tone]} p-3 text-white shadow-lg`}><Icon className="h-5 w-5" /></span><div className="min-w-0"><p className="text-sm font-semibold text-stone-600 dark:text-slate-300">{title}</p>{loading ? <Skeleton className="mt-2 h-8 w-16" /> : <p className="mt-1 text-3xl font-bold">{value}</p>}<p className="mt-2 text-xs leading-5 text-stone-500 dark:text-slate-400">{detail}</p></div></CardContent></Card>
+}
+
+function AdminAction({ label, count, href, detail }: { label: string; count: number; href: string; detail: string }) {
+  return <Link href={href} className="group flex items-center justify-between gap-4 rounded-2xl border border-stone-200/80 bg-stone-50/70 p-4 transition hover:border-emerald-300 hover:bg-emerald-50/70 dark:border-slate-700 dark:bg-slate-800/45 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/25"><div><p className="font-semibold">{label}</p><p className="mt-1 text-xs text-stone-500 dark:text-slate-400">{detail}</p></div><div className="flex items-center gap-3"><span className="text-2xl font-bold">{count}</span><ArrowRight className="h-4 w-4 text-stone-400 transition group-hover:translate-x-1 group-hover:text-emerald-600" /></div></Link>
 }
 
 function ChartSkeleton() {
-  return (
-    <div className="flex h-[300px] items-end gap-4 px-4 pb-4 pt-10">
-      {[44, 70, 52, 88, 64, 76].map((height, index) => <Skeleton key={index} className="flex-1" style={{ height: `${height}%` }} />)}
-    </div>
-  )
+  return <div className="flex h-[300px] items-end gap-4 px-4 pb-4 pt-10">{[44, 70, 52, 88, 64, 76].map((height, index) => <Skeleton key={index} className="flex-1" style={{ height: `${height}%` }} />)}</div>
 }
 
 function ListSkeleton() {

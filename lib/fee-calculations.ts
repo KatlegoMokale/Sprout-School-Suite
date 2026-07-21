@@ -116,6 +116,55 @@ export const calculateRegistrationBudget = (
   }
 }
 
+export const calculateAccruedRegistrationBudget = (
+  registration: Pick<
+    IStudentFeesSchema,
+    | "startDate"
+    | "endDate"
+    | "fees"
+    | "discountType"
+    | "discountValue"
+    | "fullExemption"
+    | "exemptedMonths"
+    | "competitionWinner"
+  >,
+  plan?: Pick<ISchoolFees, "registrationFee" | "monthlyFee">,
+  asOf = new Date()
+) => {
+  const startDate = new Date(registration.startDate)
+  const endDate = new Date(registration.endDate)
+  const empty = {
+    registrationFee: 0,
+    monthlyRate: Math.max(0, Number(registration.fees || plan?.monthlyFee || 0)),
+    billingMonths: [] as string[],
+    exemptedMonths: [] as string[],
+    billableMonthCount: 0,
+    grossMonthlyFees: 0,
+    exemptionAmount: 0,
+    netMonthlyFees: 0,
+    totalFees: 0,
+  }
+
+  if (
+    Number.isNaN(startDate.getTime()) ||
+    Number.isNaN(endDate.getTime()) ||
+    startDate > asOf
+  ) {
+    return empty
+  }
+
+  const year = asOf.getFullYear()
+  const month = String(asOf.getMonth() + 1).padStart(2, "0")
+  const day = String(asOf.getDate()).padStart(2, "0")
+  const asOfDate = `${year}-${month}-${day}`
+  const accruedEndDate = registration.endDate < asOfDate ? registration.endDate : asOfDate
+
+  return calculateRegistrationBudget(
+    { ...registration, endDate: accruedEndDate },
+    plan
+  )
+}
+
 export const getEffectiveStudentFeeRegistrations = (registrations: IStudentFeesSchema[]) => {
   const effectiveByStudentYear = new Map<string, IStudentFeesSchema>()
 
