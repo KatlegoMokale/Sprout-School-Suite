@@ -145,7 +145,7 @@ export default function Dashboard() {
 
       const studentTransactions = transactions.filter((t) => {
         const paymentDate = new Date(t.paymentDate);
-        return t.studentId === studentId && !Number.isNaN(paymentDate.getTime()) && paymentDate <= endOfToday;
+        return t.studentId === studentId && !Number.isNaN(paymentDate.getTime());
       });
 
       const items: { date: string; debit: number; credit: number }[] = [];

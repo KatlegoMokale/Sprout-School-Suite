@@ -128,18 +128,35 @@ export const getEffectiveStudentFeeRegistrations = (registrations: IStudentFeesS
     }
 
     const currentIsSpecial = Boolean(
-      current.competitionWinner || current.fullExemption || current.exemptedMonths?.length
+      current.competitionWinner ||
+      current.fullExemption ||
+      current.exemptedMonths?.length ||
+      (current.discountType && current.discountType !== "none" && current.discountValue)
     )
     const candidateIsSpecial = Boolean(
-      registration.competitionWinner || registration.fullExemption || registration.exemptedMonths?.length
+      registration.competitionWinner ||
+      registration.fullExemption ||
+      registration.exemptedMonths?.length ||
+      (registration.discountType && registration.discountType !== "none" && registration.discountValue)
     )
     if (candidateIsSpecial && !currentIsSpecial) {
       effectiveByStudentYear.set(key, registration)
       continue
     }
 
-    if (candidateIsSpecial === currentIsSpecial && registration.startDate < current.startDate) {
-      effectiveByStudentYear.set(key, registration)
+    if (candidateIsSpecial === currentIsSpecial) {
+      const currentPaid = Math.max(0, Number(current.paidAmount || 0))
+      const candidatePaid = Math.max(0, Number(registration.paidAmount || 0))
+      const candidateIsMoreCurrent =
+        candidatePaid > currentPaid ||
+        (candidatePaid === currentPaid && registration.startDate > current.startDate) ||
+        (candidatePaid === currentPaid &&
+          registration.startDate === current.startDate &&
+          String(registration.$id || "") > String(current.$id || ""))
+
+      if (candidateIsMoreCurrent) {
+        effectiveByStudentYear.set(key, registration)
+      }
     }
   }
 

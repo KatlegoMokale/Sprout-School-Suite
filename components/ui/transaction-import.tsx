@@ -200,6 +200,25 @@ export default function TransactionImport({ students, onImportComplete }: Transa
     return normalizeDate(String(value ?? ""))
   }
 
+  const normalizeComparableDate = (value: unknown): string => {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      const year = value.getFullYear()
+      const month = String(value.getMonth() + 1).padStart(2, "0")
+      const day = String(value.getDate()).padStart(2, "0")
+      return `${year}-${month}-${day}`
+    }
+
+    const raw = String(value ?? "").trim()
+    const isoDate = raw.match(/^(\d{4}-\d{2}-\d{2})/)
+    return isoDate ? isoDate[1] : normalizeDate(raw)
+  }
+
+  const normalizeHeader = (value: CellValue | null) =>
+    String(value ?? "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "")
+
   const normalizeIdentity = (value: string) =>
     value
       .normalize("NFKD")
@@ -225,7 +244,10 @@ export default function TransactionImport({ students, onImportComplete }: Transa
     const headers = rows[headerRowIndex].map((cell) => String(cell ?? "").trim().toUpperCase())
     const surnameIndex = headers.indexOf("SURNAME")
     const namesIndex = headers.indexOf("NAMES")
-    const dobIndex = headers.findIndex((header) => header === "D.O.B" || header.includes("DATE OF BIRTH"))
+    const dobIndex = rows[headerRowIndex].findIndex((cell) => {
+      const header = normalizeHeader(cell)
+      return header === "DOB" || header.includes("DATEOFBIRTH")
+    })
     const registrationIndex = headers.findIndex((header) => header.includes("REG"))
     const monthIndexes = headers
       .map((header, index) => ({ header, index }))
@@ -519,6 +541,7 @@ export default function TransactionImport({ students, onImportComplete }: Transa
     }
 
     const sourceName = normalizeIdentity(record.sourceFullName)
+    const sourceDateOfBirth = normalizeComparableDate(record.dateOfBirth)
     const sourceTokens = new Set(sourceName.split(" ").filter(Boolean))
     const scored = students
       .map((student) => {
@@ -526,8 +549,8 @@ export default function TransactionImport({ students, onImportComplete }: Transa
         const studentTokens = new Set(studentName.split(" ").filter(Boolean))
         const commonTokens = [...sourceTokens].filter((token) => studentTokens.has(token)).length
         const tokenCoverage = commonTokens / Math.max(1, Math.min(sourceTokens.size, studentTokens.size))
-        let score = sourceName === studentName ? 0.8 : tokenCoverage * 0.65
-        if (record.dateOfBirth && student.dateOfBirth === record.dateOfBirth) score += 0.4
+        let score = sourceName === studentName ? 1 : tokenCoverage * 0.65
+        if (sourceDateOfBirth && normalizeComparableDate(student.dateOfBirth) === sourceDateOfBirth) score += 0.4
         return { student, score }
       })
       .sort((left, right) => right.score - left.score)

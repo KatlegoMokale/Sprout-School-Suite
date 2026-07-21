@@ -3,14 +3,41 @@
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableHead, TableHeader, TableRow, TableCell, TableFooter } from '@/components/ui/table'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
 import React, { useEffect, useState } from 'react'
 import { IStudent, ITransactions, IStudentFeesSchema, ISchoolFees } from "@/lib/utils";
 import { jsPDF } from "jspdf";
 import "jspdf-autotable";
 import Link from 'next/link';
-import { ChevronLeft, FileText } from 'lucide-react';
-import { isRegistrationMonthExempt } from '@/lib/fee-calculations';
-import { getEffectiveStudentFeeRegistrations } from '@/lib/fee-calculations';
+import { ChevronLeft, FileText, Save, SlidersHorizontal } from 'lucide-react';
+import { toast } from '@/hooks/use-toast';
+import { calculateRegistrationBudget, getEffectiveStudentFeeRegistrations, isRegistrationMonthExempt, SCHOOL_MONTHS } from '@/lib/fee-calculations';
+import { getStudentFeeRegistrationYear } from '@/lib/utils';
+
+type FeeSettingsForm = {
+  startDate: string;
+  endDate: string;
+  discountType: "none" | "percentage" | "amount";
+  discountValue: number;
+  fullExemption: boolean;
+  exemptedMonths: string[];
+  competitionWinner: boolean;
+  competitionTitle: string;
+  registrationNotes: string;
+};
+
+const emptyFeeSettings: FeeSettingsForm = {
+  startDate: "",
+  endDate: "",
+  discountType: "none",
+  discountValue: 0,
+  fullExemption: false,
+  exemptedMonths: [],
+  competitionWinner: false,
+  competitionTitle: "",
+  registrationNotes: "",
+};
 
 // Moved helper functions outside component
 const isLeapYear = (year: number): boolean => {
@@ -82,9 +109,12 @@ const generateStatementItems = (transactions: ITransactions[], fees: IStudentFee
         continue;
       }
 
+      let accruedMonthlyFees = 0;
+
       // Add first monthly fee on startDate
       if (!isRegistrationMonthExempt(fee, startDate)) {
         balance += fee.fees;
+        accruedMonthlyFees += fee.fees;
         items.push({
           date: startDate.toISOString(),
           description: `Monthly Fee - ${startDate.toLocaleString('default', { month: 'long' })}`,
@@ -98,12 +128,12 @@ const generateStatementItems = (transactions: ITransactions[], fees: IStudentFee
       currentDate.setMonth(currentDate.getMonth() + 1); // Move to next month for subsequent fees
 
       while (currentDate <= endDate && currentDate <= new Date()) {
-        // Adjust the date to be a month earlier
-        const feeDate = adjustPaymentDate(currentDate.getFullYear(), currentDate.getMonth() - 1, fee.paymentDate);
+        const feeDate = adjustPaymentDate(currentDate.getFullYear(), currentDate.getMonth(), fee.paymentDate);
         
         // Add monthly fee
         if (!isRegistrationMonthExempt(fee, currentDate)) {
           balance += fee.fees;
+          accruedMonthlyFees += fee.fees;
           items.push({
             date: feeDate.toISOString(),
             description: `Monthly Fee - ${currentDate.toLocaleString('default', { month: 'long' })}`,
@@ -115,13 +145,38 @@ const generateStatementItems = (transactions: ITransactions[], fees: IStudentFee
 
         currentDate.setMonth(currentDate.getMonth() + 1);
       }
+
+      const discountAmount = Math.max(
+        0,
+        fee.discountType === "percentage"
+          ? Math.min(
+              accruedMonthlyFees,
+              accruedMonthlyFees * (Math.max(0, Number(fee.discountValue || 0)) / 100)
+            )
+          : fee.discountType === "amount"
+          ? Math.min(accruedMonthlyFees, Math.max(0, Number(fee.discountValue || 0)))
+          : 0
+      );
+      if (discountAmount > 0) {
+        balance -= discountAmount;
+        items.push({
+          date: startDate.toISOString(),
+          description:
+            fee.discountType === "percentage"
+              ? `Discount - ${Number(fee.discountValue || 0)}%`
+              : "Account Discount",
+          debit: 0,
+          credit: discountAmount,
+          balance,
+        });
+      }
     }
   }
 
   // Add transaction items
   for (const transaction of transactions) {
     const transactionDate = new Date(transaction.paymentDate);
-    if (transactionDate <= currentDate) {
+    if (!Number.isNaN(transactionDate.getTime())) {
       balance -= transaction.amount;
       items.push({
         date: transactionDate.toISOString(),
@@ -179,6 +234,9 @@ const StudentInvoice = ({ params }: { params: Promise<{ id: string }> }) => {
   const [statementItems, setStatementItems] = useState<any[]>([]);
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
+  const [selectedRegistrationId, setSelectedRegistrationId] = useState('');
+  const [feeSettings, setFeeSettings] = useState<FeeSettingsForm>(emptyFeeSettings);
+  const [isSavingFeeSettings, setIsSavingFeeSettings] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -208,6 +266,11 @@ const StudentInvoice = ({ params }: { params: Promise<{ id: string }> }) => {
         setTransactions(filteredTransactions);
         setStudentFees(filteredStudentFees);
         setSchoolFees(schoolFeesData);
+        setSelectedRegistrationId((current) => {
+          if (filteredStudentFees.some((fee) => fee.$id === current)) return current;
+          return [...filteredStudentFees]
+            .sort((left, right) => getStudentFeeRegistrationYear(right) - getStudentFeeRegistrationYear(left))[0]?.$id || '';
+        });
 
         const items = generateStatementItems(
           filteredTransactions,
@@ -225,6 +288,78 @@ const StudentInvoice = ({ params }: { params: Promise<{ id: string }> }) => {
 
     fetchData();
   }, [params]); // No need to include generateStatementItems anymore
+
+  useEffect(() => {
+    const registration = studentFees.find((fee) => fee.$id === selectedRegistrationId);
+    if (!registration) {
+      setFeeSettings(emptyFeeSettings);
+      return;
+    }
+
+    setFeeSettings({
+      startDate: String(registration.startDate || '').slice(0, 10),
+      endDate: String(registration.endDate || '').slice(0, 10),
+      discountType: registration.discountType || 'none',
+      discountValue: Number(registration.discountValue || 0),
+      fullExemption: Boolean(registration.fullExemption),
+      exemptedMonths: registration.exemptedMonths || [],
+      competitionWinner: Boolean(registration.competitionWinner),
+      competitionTitle: registration.competitionTitle || '',
+      registrationNotes: registration.registrationNotes || '',
+    });
+  }, [selectedRegistrationId, studentFees]);
+
+  const selectedRegistration = studentFees.find((fee) => fee.$id === selectedRegistrationId);
+  const selectedPlan = schoolFees.find((plan) => plan.$id === selectedRegistration?.schoolFeesRegId);
+  const feeBudget = selectedRegistration
+    ? calculateRegistrationBudget({ ...selectedRegistration, ...feeSettings }, selectedPlan)
+    : null;
+
+  const toggleExemptedMonth = (month: string, checked: boolean) => {
+    setFeeSettings((current) => ({
+      ...current,
+      exemptedMonths: checked
+        ? Array.from(new Set([...current.exemptedMonths, month]))
+        : current.exemptedMonths.filter((item) => item !== month),
+    }));
+  };
+
+  const saveFeeSettings = async () => {
+    if (!student || !selectedRegistration) return;
+    setIsSavingFeeSettings(true);
+
+    try {
+      const response = await fetch('/api/student-fees/special-case', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentId: student.$id,
+          registrationId: selectedRegistration.$id,
+          registrationYear: getStudentFeeRegistrationYear(selectedRegistration),
+          ...feeSettings,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || 'Failed to update fee settings.');
+
+      const updatedById = new Map<string, IStudentFeesSchema>(
+        (result.data || []).map((registration: IStudentFeesSchema) => [registration.$id, registration])
+      );
+      const updatedFees = studentFees.map((registration) => updatedById.get(registration.$id) || registration);
+      setStudentFees(updatedFees);
+      setStatementItems(generateStatementItems(transactions, updatedFees, schoolFees));
+      setStudent((current) => current ? { ...current, balance: Number(result.balance || 0) } : current);
+      toast({ title: 'Fee Settings Updated', description: result.message });
+    } catch (error) {
+      toast({
+        title: 'Unable to Update Fees',
+        description: error instanceof Error ? error.message : 'Failed to update fee settings.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSavingFeeSettings(false);
+    }
+  };
 
   const filterStatementItems = () => {
     if (!startDate && !endDate) return statementItems;
@@ -406,7 +541,7 @@ const StudentInvoice = ({ params }: { params: Promise<{ id: string }> }) => {
             </div>
           </div>
         </div>
-        <div className="bg-white px-6 py-5">
+        <div className="bg-white px-6 py-5 dark:bg-slate-900">
           {student && (
             <div className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
               <p><strong>Name:</strong> {student.firstName} {student.surname}</p>
@@ -419,7 +554,192 @@ const StudentInvoice = ({ params }: { params: Promise<{ id: string }> }) => {
         </div>
       </div>
 
-      <div className="rounded-xl border bg-white p-6 shadow-sm">
+      <div className="rounded-[28px] border border-stone-200/80 bg-white/85 p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900/85">
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
+              <SlidersHorizontal className="h-5 w-5" />
+              <p className="text-xs font-semibold uppercase tracking-[0.2em]">Fee settings</p>
+            </div>
+            <h2 className="mt-2 text-2xl font-semibold">Registration billing rules</h2>
+            <p className="mt-1 text-sm text-stone-500 dark:text-slate-400">
+              Registration fees remain payable when school fees are discounted or exempted.
+            </p>
+          </div>
+          {selectedRegistration && (
+            <select
+              value={selectedRegistrationId}
+              onChange={(event) => setSelectedRegistrationId(event.target.value)}
+              className="h-11 rounded-2xl border border-stone-200 bg-white px-4 text-sm text-stone-700 shadow-sm outline-none focus:ring-2 focus:ring-emerald-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              aria-label="Registration year"
+            >
+              {[...studentFees]
+                .sort((left, right) => getStudentFeeRegistrationYear(right) - getStudentFeeRegistrationYear(left))
+                .map((registration) => (
+                  <option key={registration.$id} value={registration.$id}>
+                    {getStudentFeeRegistrationYear(registration)} registration
+                  </option>
+                ))}
+            </select>
+          )}
+        </div>
+
+        {!selectedRegistration ? (
+          <div className="rounded-2xl border border-dashed border-stone-300 px-4 py-10 text-center text-sm text-stone-500 dark:border-slate-700 dark:text-slate-400">
+            This student does not have a fee registration to edit.
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <Label htmlFor="feeStartDate">Student start date</Label>
+                <Input
+                  id="feeStartDate"
+                  type="date"
+                  value={feeSettings.startDate}
+                  onChange={(event) => setFeeSettings((current) => ({ ...current, startDate: event.target.value }))}
+                  className="mt-2"
+                />
+              </div>
+              <div>
+                <Label htmlFor="feeEndDate">Student end date</Label>
+                <Input
+                  id="feeEndDate"
+                  type="date"
+                  value={feeSettings.endDate}
+                  onChange={(event) => setFeeSettings((current) => ({ ...current, endDate: event.target.value }))}
+                  className="mt-2"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <Label htmlFor="discountType">Discount type</Label>
+                <select
+                  id="discountType"
+                  value={feeSettings.discountType}
+                  onChange={(event) => setFeeSettings((current) => ({
+                    ...current,
+                    discountType: event.target.value as FeeSettingsForm['discountType'],
+                    discountValue: event.target.value === 'none' ? 0 : current.discountValue,
+                  }))}
+                  className="mt-2 h-11 w-full rounded-2xl border border-stone-200 bg-white px-4 text-sm text-stone-700 shadow-sm outline-none focus:ring-2 focus:ring-emerald-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  <option value="none">No discount</option>
+                  <option value="percentage">Percentage discount</option>
+                  <option value="amount">Fixed amount discount</option>
+                </select>
+              </div>
+              <div>
+                <Label htmlFor="discountValue">
+                  {feeSettings.discountType === 'percentage' ? 'Discount percentage' : 'Discount amount'}
+                </Label>
+                <Input
+                  id="discountValue"
+                  type="number"
+                  min="0"
+                  max={feeSettings.discountType === 'percentage' ? 100 : undefined}
+                  step={feeSettings.discountType === 'percentage' ? 1 : 0.01}
+                  value={feeSettings.discountValue}
+                  disabled={feeSettings.discountType === 'none' || feeSettings.fullExemption || feeSettings.competitionWinner}
+                  onChange={(event) => setFeeSettings((current) => ({ ...current, discountValue: Number(event.target.value) || 0 }))}
+                  className="mt-2"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-stone-200/80 bg-stone-50/70 p-4 dark:border-slate-700 dark:bg-slate-800/45">
+                <Checkbox
+                  checked={feeSettings.fullExemption}
+                  onCheckedChange={(checked) => setFeeSettings((current) => ({ ...current, fullExemption: checked === true }))}
+                  className="mt-0.5 border-emerald-600 data-[state=checked]:bg-emerald-600"
+                />
+                <span>
+                  <span className="block text-sm font-semibold">Full school-fee exemption</span>
+                  <span className="mt-1 block text-xs text-stone-500 dark:text-slate-400">Waives every monthly fee for this registration period.</span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-stone-200/80 bg-stone-50/70 p-4 dark:border-slate-700 dark:bg-slate-800/45">
+                <Checkbox
+                  checked={feeSettings.competitionWinner}
+                  onCheckedChange={(checked) => setFeeSettings((current) => ({ ...current, competitionWinner: checked === true }))}
+                  className="mt-0.5 border-amber-600 data-[state=checked]:bg-amber-500"
+                />
+                <span>
+                  <span className="block text-sm font-semibold">Competition winner</span>
+                  <span className="mt-1 block text-xs text-stone-500 dark:text-slate-400">Waives school fees while keeping the registration fee payable.</span>
+                </span>
+              </label>
+            </div>
+
+            {feeSettings.competitionWinner && (
+              <div>
+                <Label htmlFor="competitionTitle">Competition or award name</Label>
+                <Input
+                  id="competitionTitle"
+                  value={feeSettings.competitionTitle}
+                  onChange={(event) => setFeeSettings((current) => ({ ...current, competitionTitle: event.target.value }))}
+                  placeholder="e.g. 2026 School Competition"
+                  className="mt-2"
+                />
+              </div>
+            )}
+
+            <div>
+              <Label>Exempt specific months</Label>
+              <p className="mt-1 text-xs text-stone-500 dark:text-slate-400">Select individual months when only part of the year is exempted.</p>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                {SCHOOL_MONTHS.map((month) => {
+                  const disabled = feeSettings.fullExemption || feeSettings.competitionWinner || !feeBudget?.billingMonths.includes(month);
+                  return (
+                    <label key={month} className="flex items-center gap-2 rounded-xl border border-stone-200/80 px-3 py-2 text-sm dark:border-slate-700">
+                      <Checkbox
+                        checked={feeSettings.exemptedMonths.includes(month)}
+                        disabled={disabled}
+                        onCheckedChange={(checked) => toggleExemptedMonth(month, checked === true)}
+                        className="border-emerald-600 data-[state=checked]:bg-emerald-600"
+                      />
+                      <span className={disabled ? 'text-stone-400 dark:text-slate-600' : ''}>{month.slice(0, 3)}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="registrationNotes">Account notes</Label>
+              <textarea
+                id="registrationNotes"
+                value={feeSettings.registrationNotes}
+                onChange={(event) => setFeeSettings((current) => ({ ...current, registrationNotes: event.target.value }))}
+                rows={3}
+                placeholder="Reason for the discount or exemption"
+                className="mt-2 w-full rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700 shadow-sm outline-none focus:ring-2 focus:ring-emerald-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </div>
+
+            {feeBudget && (
+              <div className="grid gap-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20 sm:grid-cols-2 lg:grid-cols-4">
+                <div><p className="text-xs text-stone-500 dark:text-slate-400">Billing months</p><p className="mt-1 text-xl font-semibold">{feeBudget.billingMonths.length}</p></div>
+                <div><p className="text-xs text-stone-500 dark:text-slate-400">Billable months</p><p className="mt-1 text-xl font-semibold">{feeBudget.billableMonthCount}</p></div>
+                <div><p className="text-xs text-stone-500 dark:text-slate-400">Monthly fees after rules</p><p className="mt-1 text-xl font-semibold">{formatCurrency(feeBudget.netMonthlyFees)}</p></div>
+                <div><p className="text-xs text-stone-500 dark:text-slate-400">New total budget</p><p className="mt-1 text-xl font-semibold text-emerald-800 dark:text-emerald-200">{formatCurrency(feeBudget.totalFees)}</p></div>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <Button onClick={saveFeeSettings} disabled={isSavingFeeSettings}>
+                <Save className="mr-2 h-4 w-4" />
+                {isSavingFeeSettings ? 'Saving…' : 'Save fee settings'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900">
         <h2 className="mb-4 text-lg font-semibold">Statement Summary</h2>
         <div className="mb-5 grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>

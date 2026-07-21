@@ -11,13 +11,25 @@ export async function PATCH(request: Request) {
     await connectToDatabase()
     const body = await request.json()
     const studentId = typeof body.studentId === "string" ? body.studentId : ""
+    const registrationId = typeof body.registrationId === "string" ? body.registrationId : ""
     const registrationYear = Number(body.registrationYear)
     const competitionWinner = Boolean(body.competitionWinner)
     const fullExemption = Boolean(body.fullExemption)
     const exemptedMonths = normalizeExemptedMonths(
       Array.isArray(body.exemptedMonths) ? body.exemptedMonths : []
     )
-    const hasImportedSpecialCase = competitionWinner || fullExemption || exemptedMonths.length > 0
+    const discountType = ["none", "percentage", "amount"].includes(body.discountType)
+      ? body.discountType as "none" | "percentage" | "amount"
+      : "none"
+    const discountValue = Math.max(0, Number(body.discountValue || 0))
+    const startDate = typeof body.startDate === "string" ? body.startDate : ""
+    const endDate = typeof body.endDate === "string" ? body.endDate : ""
+    const isManualUpdate = Boolean(registrationId)
+    const hasSpecialCase =
+      competitionWinner ||
+      fullExemption ||
+      exemptedMonths.length > 0 ||
+      (discountType !== "none" && discountValue > 0)
 
     if (!studentId || !Number.isInteger(registrationYear)) {
       return NextResponse.json(
@@ -26,9 +38,38 @@ export async function PATCH(request: Request) {
       )
     }
 
-    const registrations = await StudentFees.find({ studentId, registrationYear })
+    if (isManualUpdate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+        return NextResponse.json(
+          { message: "Valid start and end dates are required." },
+          { status: 400 }
+        )
+      }
+      if (new Date(startDate) > new Date(endDate)) {
+        return NextResponse.json(
+          { message: "The start date cannot be after the end date." },
+          { status: 400 }
+        )
+      }
+      if (Number(startDate.slice(0, 4)) !== registrationYear || Number(endDate.slice(0, 4)) !== registrationYear) {
+        return NextResponse.json(
+          { message: `The billing period must fall within the ${registrationYear} registration year.` },
+          { status: 400 }
+        )
+      }
+      if (discountType === "percentage" && discountValue > 100) {
+        return NextResponse.json(
+          { message: "A percentage discount cannot exceed 100%." },
+          { status: 400 }
+        )
+      }
+    }
+
+    const registrations = await StudentFees.find(
+      registrationId ? { _id: registrationId, studentId, registrationYear } : { studentId, registrationYear }
+    )
     if (registrations.length === 0) {
-      if (!hasImportedSpecialCase) {
+      if (!hasSpecialCase && !isManualUpdate) {
         return NextResponse.json({
           message: "No imported special fee rules needed synchronization.",
           updatedRegistrations: 0,
@@ -52,7 +93,7 @@ export async function PATCH(request: Request) {
     let updatedRegistrations = 0
 
     for (const registration of registrations) {
-      if (!hasImportedSpecialCase && registration.specialCaseSource !== "sfees-workbook") {
+      if (!hasSpecialCase && !isManualUpdate && registration.specialCaseSource !== "sfees-workbook") {
         updatedBalances.push(Number(registration.balance || 0))
         continue
       }
@@ -63,13 +104,16 @@ export async function PATCH(request: Request) {
       const calculation = calculateRegistrationBudget(
         {
           ...registration.toObject(),
+          ...(isManualUpdate && { startDate, endDate, discountType, discountValue }),
           competitionWinner,
           fullExemption,
           exemptedMonths,
         },
         planById.get(registration.schoolFeesRegId)
       )
-      const effectivePaid = Math.max(previousPaid, Math.min(totalPaid, calculation.totalFees))
+      const effectivePaid = isManualUpdate
+        ? Math.min(previousPaid, calculation.totalFees)
+        : Math.max(previousPaid, Math.min(totalPaid, calculation.totalFees))
       const balance = Math.max(0, calculation.totalFees - effectivePaid)
       const specialCaseLabel = competitionWinner
         ? "Competition winner"
@@ -80,17 +124,18 @@ export async function PATCH(request: Request) {
         : "No fee exemption"
 
       registration.set({
+        ...(isManualUpdate && { startDate, endDate, discountType, discountValue }),
         competitionWinner,
         competitionTitle: competitionWinner
           ? String(body.competitionTitle || "SFees workbook competition").trim()
           : "",
-        specialCaseSource: hasImportedSpecialCase ? "sfees-workbook" : undefined,
+        specialCaseSource: hasSpecialCase ? (isManualUpdate ? "manual" : "sfees-workbook") : undefined,
         fullExemption,
         exemptedMonths,
         totalFees: calculation.totalFees,
         paidAmount: Math.min(effectivePaid, calculation.totalFees),
         balance,
-        registrationNotes: String(body.registrationNotes || specialCaseLabel).trim(),
+        registrationNotes: String(body.registrationNotes ?? specialCaseLabel).trim(),
       })
       await registration.save()
       updatedRegistrations += 1
@@ -105,9 +150,13 @@ export async function PATCH(request: Request) {
     })
 
     return NextResponse.json({
-      message: "Special fee rules applied successfully.",
+      message: isManualUpdate ? "Fee settings updated successfully." : "Special fee rules applied successfully.",
       updatedRegistrations,
       balance: studentBalance,
+      data: registrations.map((registration) => ({
+        ...registration.toObject(),
+        $id: registration._id.toString(),
+      })),
     })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to apply special fee rules"
