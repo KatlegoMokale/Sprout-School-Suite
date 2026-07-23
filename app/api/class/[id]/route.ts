@@ -1,5 +1,7 @@
 import connectToDatabase from "@/lib/mongodb";
 import Class from "@/lib/models/class.model";
+import Staff from "@/lib/models/staff.model";
+import Student from "@/lib/models/student.model";
 import { classFormSchema } from "@/lib/utils";
 import { NextResponse } from "next/server";
 
@@ -45,7 +47,18 @@ export async function PUT(
       );
     }
 
-    const classDoc = await Class.findByIdAndUpdate(id, validation.data, {
+    const teacher = await Staff.findById(validation.data.teacherId).lean();
+    if (!teacher) {
+      return NextResponse.json(
+        { message: "The selected teacher could not be found. Please choose another staff member." },
+        { status: 400 }
+      );
+    }
+
+    const classDoc = await Class.findByIdAndUpdate(id, {
+      ...validation.data,
+      teacherName: `${teacher.firstName} ${teacher.surname}`.trim(),
+    }, {
       returnDocument: 'after',
       runValidators: true,
     }).lean();
@@ -75,6 +88,16 @@ export async function DELETE(
   try {
     await connectToDatabase();
     const { id } = await params;
+    const assignedStudents = await Student.countDocuments({ studentClass: id });
+    if (assignedStudents > 0) {
+      return NextResponse.json(
+        {
+          message: `This class still has ${assignedStudents} student${assignedStudents === 1 ? "" : "s"}. Reassign them before deleting the class.`,
+          assignedStudents,
+        },
+        { status: 409 }
+      );
+    }
     const classDoc = await Class.findByIdAndDelete(id);
 
     if (!classDoc) {

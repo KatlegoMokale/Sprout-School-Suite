@@ -1,5 +1,6 @@
 import connectToDatabase from "@/lib/mongodb";
 import Staff from "@/lib/models/staff.model";
+import Class from "@/lib/models/class.model";
 import { NextResponse } from "next/server";
 
 export async function GET(
@@ -17,6 +18,11 @@ export async function GET(
         { status: 404 }
       );
     }
+
+    await Class.updateMany(
+      { teacherId: id },
+      { $set: { teacherName: `${staff.firstName} ${staff.surname}`.trim() } }
+    );
 
     return NextResponse.json(
       {
@@ -72,6 +78,19 @@ export async function DELETE(
   try {
     await connectToDatabase();
     const { id } = await params;
+    const assignedClasses = await Class.find({ teacherId: id }).select({ name: 1 }).lean();
+    if (assignedClasses.length > 0) {
+      return NextResponse.json(
+        {
+          message: `This staff member is assigned to ${assignedClasses.length} class${assignedClasses.length === 1 ? "" : "es"}. Change the class teacher before deleting them.`,
+          assignedClasses: assignedClasses.map((item) => ({
+            id: item._id.toString(),
+            name: item.name,
+          })),
+        },
+        { status: 409 }
+      );
+    }
     const staff = await Staff.findByIdAndDelete(id);
 
     if (!staff) {

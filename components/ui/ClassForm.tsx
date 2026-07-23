@@ -1,31 +1,13 @@
-"use client";
-import React, { use, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  classFormSchema,
-  IClass,
-  IStuff,
-  paymentFormSchema,
-} from "@/lib/utils";
-import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-} from "@/components/ui/form";
-import { z } from "zod";
-import { useForm } from "react-hook-form";
-import CustomInput from "@/components/ui/CustomInput";
-import CustomInputPayment from "./CustomInputPayment";
-import { Search } from "lucide-react";
-import { newClass, newPayment } from "@/lib/actions/user.actions";
-import { useRouter } from "next/navigation";
-import { Select1, SelectContent, SelectItem, SelectTrigger, SelectValue1 } from "./select";
-import { toast } from "@/hooks/use-toast";
+"use client"
+
+import { useEffect, useState } from "react"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { CheckCircle2, Loader2, UserRound, UsersRound } from "lucide-react"
+import { useForm } from "react-hook-form"
+import { useDispatch } from "react-redux"
+import { z } from "zod"
+
+import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,29 +17,54 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { useDispatch } from "react-redux";
-import { AppDispatch } from "@/lib/store";
-import { fetchClasses } from "@/lib/features/classes/classesSlice";
+} from "@/components/ui/alert-dialog"
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form"
+import { Input } from "@/components/ui/input"
+import {
+  Select1,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue1,
+} from "@/components/ui/select"
+import { useToast } from "@/hooks/use-toast"
+import { newClass } from "@/lib/actions/user.actions"
+import { fetchClasses } from "@/lib/features/classes/classesSlice"
+import { AppDispatch } from "@/lib/store"
+import { classFormSchema, IStuff } from "@/lib/utils"
 
-interface ClassesProps {
-  classes: IClass[] | null;
-}
+const ageGroups = [
+  { value: "3:12:months", label: "Babies · 3–12 months" },
+  { value: "1:1:years", label: "1 year" },
+  { value: "2:2:years", label: "2 years" },
+  { value: "3:3:years", label: "3 years" },
+  { value: "4:4:years", label: "4 years" },
+  { value: "5:5:years", label: "5 years" },
+  { value: "6:6:years", label: "6 years" },
+  { value: "7:12:years", label: "7 years and older" },
+]
 
-const Classes = () => {
-  const [teachers, setTeachers] = useState<IStuff[]>();
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [formData, setFormData] = useState({});
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-  const [isContinueOpen, setIsContinueOpen] = useState(false);
-  const router = useRouter();
-  const dispatch = useDispatch<AppDispatch>();
+const schema = classFormSchema()
+type ClassFormValues = z.infer<typeof schema>
 
-  const newClassFormSchema = classFormSchema();
-  const form = useForm<z.infer<typeof newClassFormSchema>>({
-    resolver: zodResolver(newClassFormSchema),
+export default function ClassForm({ onComplete }: { onComplete?: () => void }) {
+  const [staff, setStaff] = useState<IStuff[]>([])
+  const [staffLoading, setStaffLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [continueOpen, setContinueOpen] = useState(false)
+  const dispatch = useDispatch<AppDispatch>()
+  const { toast } = useToast()
+
+  const form = useForm<ClassFormValues>({
+    resolver: zodResolver(schema),
     defaultValues: {
       name: "",
       ageStart: 0,
@@ -66,258 +73,222 @@ const Classes = () => {
       teacherId: "",
       teacherName: "",
     },
-  });
+  })
 
   useEffect(() => {
-    const fetchTeachers = async () => {
-      setIsLoading(true);
+    async function loadStaff() {
       try {
-        const response = await fetch("/api/staff");
-        if (!response.ok) {
-          throw new Error("Failed to fetch stuff");
-        }
-        const data = await response.json();
-        setTeachers(data);
+        const response = await fetch("/api/staff")
+        if (!response.ok) throw new Error("Could not load the staff directory.")
+        setStaff(await response.json())
       } catch (error) {
-        console.log("Error fetching stuff:", error);
-        setError("Failed to fetch stuff, Please try reloading the page.");
+        toast({
+          title: "Staff could not be loaded",
+          description: error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        })
       } finally {
-        setIsLoading(false);
+        setStaffLoading(false)
       }
-    };
-
-    fetchTeachers();
-  }, []);
-
-  const handleTeacherChange = (value: string) => {
-    const selectedTeacher = teachers?.find((teacher) => teacher.$id === value);
-    if (!selectedTeacher) return;
-    form.setValue("teacherId", selectedTeacher.$id, { shouldValidate: true });
-    form.setValue(
-      "teacherName",
-      `${selectedTeacher.firstName} ${selectedTeacher.surname}`,
-      { shouldValidate: true }
-    );
-  };
-
-  const handleAgeChange = (value: string) => {
-    const [ageStart, ageEnd, ageUnit] = value.split(":");
-    form.setValue("ageStart", Number(ageStart), { shouldValidate: true });
-    form.setValue("ageEnd", Number(ageEnd), { shouldValidate: true });
-    form.setValue("ageUnit", ageUnit as "months" | "years", { shouldValidate: true });
-  };
-
-  const handleConfirmAddClass = async () => {
-    try {
-      setIsLoading(true);
-      const data = form.getValues();
-      await newClass(data);
-      toast({
-        title: "Success",
-        description: "Class has been added successfully.",
-      });
-      await dispatch(fetchClasses());
-      setIsConfirmOpen(false);
-      setIsContinueOpen(true);
-    } catch (error) {
-      console.error("Error adding class:", error);
-      const message = error instanceof Error ? error.message : "Error adding class. Please try again.";
-      setError(message);
-      toast({
-        title: "Error",
-        description: message,
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
     }
-  };
 
-  const handleContinue = () => {
-    form.reset();
-    setIsContinueOpen(false);
-  };
+    loadStaff()
+  }, [toast])
 
-  const handleFinish = () => {
-    setIsContinueOpen(false);
-    router.push("/manage-school");
-  };
+  const selectedTeacher = staff.find(
+    (member) => member.$id === form.watch("teacherId")
+  )
 
-  const onSubmit = async (data: z.infer<typeof newClassFormSchema>) => {
-    setFormData(data);
-    setIsConfirmOpen(true);
-  };
+  function selectAgeGroup(value: string) {
+    const [ageStart, ageEnd, ageUnit] = value.split(":")
+    form.setValue("ageStart", Number(ageStart), { shouldDirty: true, shouldValidate: true })
+    form.setValue("ageEnd", Number(ageEnd), { shouldDirty: true, shouldValidate: true })
+    form.setValue("ageUnit", ageUnit as "months" | "years", {
+      shouldDirty: true,
+      shouldValidate: true,
+    })
+  }
+
+  function selectTeacher(teacherId: string) {
+    const teacher = staff.find((member) => member.$id === teacherId)
+    if (!teacher) return
+
+    form.setValue("teacherId", teacher.$id, { shouldDirty: true, shouldValidate: true })
+    form.setValue("teacherName", `${teacher.firstName} ${teacher.surname}`, {
+      shouldDirty: true,
+      shouldValidate: true,
+    })
+  }
+
+  async function createClass() {
+    setSubmitting(true)
+    try {
+      await newClass(form.getValues())
+      await dispatch(fetchClasses())
+      setConfirmOpen(false)
+      setContinueOpen(true)
+      toast({
+        title: "Class created",
+        description: `${form.getValues("name")} is ready for student placement.`,
+      })
+    } catch (error) {
+      toast({
+        title: "Class could not be created",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  function resetForAnotherClass() {
+    form.reset()
+    setContinueOpen(false)
+  }
 
   return (
-    <div className="container">
-      {/* First Dialog - Confirm Adding Class */}
-      <AlertDialog open={isConfirmOpen} onOpenChange={setIsConfirmOpen}>
+    <>
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Add New Class</AlertDialogTitle>
+            <AlertDialogTitle>Create {form.getValues("name")}?</AlertDialogTitle>
             <AlertDialogDescription>
-              <p className="text-sm text-muted-foreground">
-                Are you sure you want to add this class? This action cannot be undone.
-              </p>
+              {selectedTeacher
+                ? `${selectedTeacher.firstName} ${selectedTeacher.surname} will be assigned as the class teacher.`
+                : "Review the class details before continuing."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setIsConfirmOpen(false)}>
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmAddClass} disabled={isLoading}>
-              {isLoading ? "Adding..." : "Add Class"}
+            <AlertDialogCancel disabled={submitting}>Go back</AlertDialogCancel>
+            <AlertDialogAction onClick={createClass} disabled={submitting}>
+              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Create class
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Second Dialog - Ask to Continue or Finish */}
-      <AlertDialog open={isContinueOpen} onOpenChange={setIsContinueOpen}>
+      <AlertDialog open={continueOpen} onOpenChange={setContinueOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Class Added Successfully</AlertDialogTitle>
+            <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
+            <AlertDialogTitle>Class created successfully</AlertDialogTitle>
             <AlertDialogDescription>
-              Would you like to add another class or are you done?
+              Add another class or return to the classroom overview.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogAction onClick={handleContinue}>
-              Add Another Class
-            </AlertDialogAction>
-            <AlertDialogAction onClick={handleFinish}>
-              I&apos;m Done
-            </AlertDialogAction>
+            <AlertDialogCancel onClick={onComplete}>View classes</AlertDialogCancel>
+            <AlertDialogAction onClick={resetForAnotherClass}>Add another</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="">
-          <div className="grid grid-rows-4 gap-4 py-2">
-            <div className="row-span-3 grid grid-cols-2 gap-4">
-              <div className="">
-                <CustomInput<z.infer<typeof newClassFormSchema>>
-                  name="name"
-                  placeholder="Enter Class Name"
-                  control={form.control}
-                  label={"Class Name"}
-                />
+        <form
+          className="space-y-6"
+          onSubmit={form.handleSubmit(() => setConfirmOpen(true))}
+        >
+          <FormField
+            control={form.control}
+            name="name"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Class name</FormLabel>
+                <FormControl>
+                  <Input placeholder="e.g. Little Explorers" autoComplete="off" {...field} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <div className="grid gap-5 sm:grid-cols-2">
+            <FormField
+              control={form.control}
+              name="ageStart"
+              render={() => (
+                <FormItem>
+                  <FormLabel>Age group</FormLabel>
+                  <Select1 onValueChange={selectAgeGroup}>
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue1 placeholder="Choose an age group" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {ageGroups.map((group) => (
+                        <SelectItem key={group.value} value={group.value}>
+                          {group.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select1>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="teacherId"
+              render={() => (
+                <FormItem>
+                  <FormLabel>Class teacher</FormLabel>
+                  <Select1 onValueChange={selectTeacher} disabled={staffLoading || staff.length === 0}>
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue1
+                          placeholder={staffLoading ? "Loading staff…" : "Choose a teacher"}
+                        />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {staff.map((member) => (
+                        <SelectItem key={member.$id} value={member.$id}>
+                          {member.firstName} {member.surname}
+                          {member.position ? ` · ${member.position}` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select1>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+
+          {selectedTeacher && (
+            <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 p-4 dark:bg-emerald-950/30">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200">
+                <UserRound className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-md font-semibold text-gray-600 mb-2">
-                  Class Age
-                </div>
-                <Select1 onValueChange={handleAgeChange}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue1 placeholder="Select Age Group" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-white gap-2 rounded-lg">
-                    <SelectItem
-                      className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="3:12:months"
-                    >
-                      3-12 months
-                    </SelectItem>
-                    <SelectItem
-                      className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="1:1:years"
-                    >
-                      1 Year
-                    </SelectItem>
-                    <SelectItem
-                      className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="2:2:years"
-                    >
-                      2 Years
-                    </SelectItem>
-                    <SelectItem
-                      className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="3:3:years"
-                    >
-                      3 Years
-                    </SelectItem>
-                    <SelectItem
-                      className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="4:4:years"
-                    >
-                      4 Years
-                    </SelectItem>
-                    <SelectItem
-                      className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="5:5:years"
-                    >
-                      5 Years
-                    </SelectItem>
-                    <SelectItem
-                      className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="6:6:years"
-                    >
-                      6 Years
-                    </SelectItem>
-                    <SelectItem
-                      className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      value="7:12:years"
-                    >
-                      7 Years+
-                    </SelectItem>
-                  </SelectContent>
-                </Select1>
-              </div>
-
-              <div className="text-md font-semibold text-gray-600">
-                Select Teacher
-              </div>
-              <Select1 onValueChange={handleTeacherChange}>
-                <SelectTrigger className="w-full">
-                  <SelectValue1 placeholder="Select Teacher" />
-                </SelectTrigger>
-                <SelectContent className="bg-white gap-2 rounded-lg">
-                  {teachers?.map((teacher) => (
-                    <SelectItem
-                      className="hover:bg-green-200 text-14 font-semibold rounded-lg hover:animate-in p-2 cursor-pointer"
-                      key={teacher.$id}
-                      value={teacher.$id}
-                    >
-                      {teacher.firstName} {teacher.secondName} {teacher.surname}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select1>
-
-              <div className="hidden">
-                <CustomInput<z.infer<typeof newClassFormSchema>>
-                  name="teacherName"
-                  placeholder="Enter Teacher Name"
-                  control={form.control}
-                  label={"Teacher Name"}
-                />
-              </div>
-
-              <div className="hidden">
-                <CustomInput<z.infer<typeof newClassFormSchema>>
-                  name="teacherId"
-                  placeholder="Enter Teacher ID"
-                  control={form.control}
-                  label={"Teacher ID"}
-                />
+                <p className="font-medium">
+                  {selectedTeacher.firstName} {selectedTeacher.surname}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {selectedTeacher.position || "Staff member"} will lead this class
+                </p>
               </div>
             </div>
+          )}
 
-            <div className="flex justify-center">
-              <Button
-                type="submit"
-                disabled={isLoading}
-                className="form-btn w-64"
-              >
-                {isLoading ? "Adding..." : "Add Class"}
-              </Button>
+          {!staffLoading && staff.length === 0 && (
+            <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+              <UsersRound className="mt-0.5 h-5 w-5 shrink-0" />
+              Add a staff member before creating a class so the class always has a responsible teacher.
             </div>
-          </div>
+          )}
+
+          <Button className="w-full" type="submit" disabled={staffLoading || staff.length === 0}>
+            Review and create class
+          </Button>
         </form>
       </Form>
-    </div>
-  );
-};
-
-export default Classes;
+    </>
+  )
+}

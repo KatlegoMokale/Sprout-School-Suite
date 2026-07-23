@@ -1,444 +1,570 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { motion } from "framer-motion"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { MapPin, Phone, MoreHorizontal, PlusCircle, Search, Filter, Trash2, Edit, LayoutGrid, Table as TableIcon } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import Classes from "@/components/ui/ClassForm"
-import Event from "@/components/ui/event"
-import { IClass, IEvent, IStuff, positionColors } from "@/lib/utils"
-import { set } from "date-fns"
+import { motion } from "framer-motion"
+import {
+  ArrowRight,
+  BookOpen,
+  CalendarDays,
+  Edit,
+  GraduationCap,
+  Mail,
+  Phone,
+  PlusCircle,
+  Search,
+  ShieldAlert,
+  Trash2,
+  UserRoundCheck,
+  Users,
+} from "lucide-react"
 import { useDispatch, useSelector } from "react-redux"
-import { RootState, AppDispatch } from '@/lib/store'
-import { fetchClasses, selectClasses } from "@/lib/features/classes/classesSlice"
-import { fetchEvents, selectEvents } from "@/lib/features/events/eventsSlice"
-import { fetchStudents, selectStudents } from "@/lib/features/students/studentsSlice"
-import { fetchStuff, selectStuff } from "@/lib/features/stuff/stuffSlice"
-import { fetchTransactions, selectTransactions } from "@/lib/features/transactions/transactionsSlice"
-import { fetchPettyCash, selectPettyCash } from "@/lib/features/pettyCash/pettyCashSlice"
-import { fetchGroceries, selectGroceries } from "@/lib/features/grocery/grocerySlice"
-import { toast } from "@/hooks/use-toast"
-import StaffTable from "@/components/ui/StaffTable"
-import CsvStaffImport from "@/components/ui/csv-staff-import"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogCancel,
-  AlertDialogAction,
 } from "@/components/ui/alert-dialog"
+import { Select1, SelectContent, SelectItem, SelectTrigger, SelectValue1 } from "@/components/ui/select"
+import Classes from "@/components/ui/ClassForm"
+import Event from "@/components/ui/event"
+import StaffTable from "@/components/ui/StaffTable"
+import CsvStaffImport from "@/components/ui/csv-staff-import"
+import { toast } from "@/hooks/use-toast"
+import { type AppDispatch, type RootState } from "@/lib/store"
+import { fetchClasses } from "@/lib/features/classes/classesSlice"
+import { fetchEvents } from "@/lib/features/events/eventsSlice"
+import { fetchStudents } from "@/lib/features/students/studentsSlice"
+import { fetchStuff } from "@/lib/features/stuff/stuffSlice"
+import { type IClass, type IEvent, type IStuff } from "@/lib/utils"
 
-export default function CreativeStaffManagement() {
-  const dispatch = useDispatch<AppDispatch>() 
-  const { classes, classesStatus, classesError } = useSelector((state: RootState)=> state.classes);
-  const { stuff, stuffStatus, stuffError } = useSelector((state: RootState) => state.stuff)
-  const { events, eventsStatus, eventsError } = useSelector((state: RootState) => state.events)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+type DeleteTarget = { id: string; type: "class" | "event" | "staff"; name: string }
+
+export default function SchoolTeamManagement() {
+  const dispatch = useDispatch<AppDispatch>()
+  const { classes, classesStatus } = useSelector((state: RootState) => state.classes)
+  const { stuff: staff, stuffStatus } = useSelector((state: RootState) => state.stuff)
+  const { events, eventsStatus } = useSelector((state: RootState) => state.events)
+  const { students, studentStatus } = useSelector((state: RootState) => state.students)
   const [searchTerm, setSearchTerm] = useState("")
-  const [selectedPosition, setSelectedPosition] = useState<string | null>(null)
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
-  const [itemToDelete, setItemToDelete] = useState<{ id: string; type: 'class' | 'event' | 'stuff' } | null>(null)
-  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid')
+  const [classCreateOpen, setClassCreateOpen] = useState(false)
+  const [assignmentClass, setAssignmentClass] = useState<IClass | null>(null)
+  const [selectedTeacherId, setSelectedTeacherId] = useState("")
+  const [isAssigningTeacher, setIsAssigningTeacher] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   useEffect(() => {
-    if (classesStatus === 'idle') {
-      dispatch(fetchClasses())
-    }
-    if (stuffStatus === 'idle') {
-      dispatch(fetchStuff())
-    }
-    if (eventsStatus === 'idle') {
-      dispatch(fetchEvents())
-    }
-    setIsLoading(stuffStatus === 'loading' || classesStatus === 'loading' || eventsStatus === 'loading')
-    if (classesStatus === 'failed' || stuffStatus === 'failed' || eventsStatus === 'failed') {
-      setError("Failed to fetch data. Please try reloading the page.")
-    }
-  }, [dispatch, classesStatus, stuffStatus, eventsStatus])
+    if (classesStatus === "idle") dispatch(fetchClasses())
+    if (stuffStatus === "idle") dispatch(fetchStuff())
+    if (eventsStatus === "idle") dispatch(fetchEvents())
+    if (studentStatus === "idle") dispatch(fetchStudents())
+  }, [classesStatus, dispatch, eventsStatus, studentStatus, stuffStatus])
 
-  const filteredStaff = stuff
-    .filter((member) => {
-      const nameMatch = `${member.firstName} ${member.surname}`
+  const isLoading = [classesStatus, stuffStatus, eventsStatus, studentStatus].some(
+    (status) => status === "idle" || status === "loading"
+  )
+  const hasError = [classesStatus, stuffStatus, eventsStatus, studentStatus].some(
+    (status) => status === "failed"
+  )
+
+  const assignedTeacherIds = new Set(classes.map((classroom) => classroom.teacherId))
+  const teachingTeam = staff.filter((member) => {
+    const position = member.position.toLowerCase()
+    return (
+      assignedTeacherIds.has(member.$id) ||
+      position.includes("teacher") ||
+      position.includes("assistant") ||
+      position.includes("educator") ||
+      position.includes("practitioner")
+    )
+  })
+  const studentsByClass = useMemo(() => {
+    const counts = new Map<string, number>()
+    students.forEach((student) => {
+      if (!student.studentClass) return
+      counts.set(student.studentClass, (counts.get(student.studentClass) || 0) + 1)
+    })
+    return counts
+  }, [students])
+  const classesByTeacher = useMemo(() => {
+    const assignments = new Map<string, IClass[]>()
+    classes.forEach((classroom) => {
+      assignments.set(classroom.teacherId, [...(assignments.get(classroom.teacherId) || []), classroom])
+    })
+    return assignments
+  }, [classes])
+  const classIds = new Set(classes.map((classroom) => classroom.$id))
+  const unassignedStudents = students.filter(
+    (student) => !student.studentClass || !classIds.has(student.studentClass)
+  )
+  const classesNeedingTeacher = classes.filter(
+    (classroom) => !staff.some((member) => member.$id === classroom.teacherId)
+  )
+
+  const normalizedSearch = searchTerm.trim().toLowerCase()
+  const filteredStaff = staff
+    .filter((member) =>
+      `${member.firstName} ${member.secondName || ""} ${member.surname} ${member.position}`
         .toLowerCase()
-        .includes(searchTerm.toLowerCase())
-      const positionMatch = !selectedPosition || member.position.toLowerCase() === selectedPosition.toLowerCase()
-      return nameMatch && positionMatch
-    })
-    .sort((a, b) => {
-      const nameA = `${a.firstName} ${a.surname}`.toLowerCase()
-      const nameB = `${b.firstName} ${b.surname}`.toLowerCase()
-      return nameA.localeCompare(nameB)
-    })
+        .includes(normalizedSearch)
+    )
+    .sort((left, right) =>
+      `${left.firstName} ${left.surname}`.localeCompare(`${right.firstName} ${right.surname}`)
+    )
+  const filteredTeachingTeam = teachingTeam.filter((member) =>
+    `${member.firstName} ${member.surname} ${member.position}`.toLowerCase().includes(normalizedSearch)
+  )
 
-  const handleDelete = async () => {
-    if (!itemToDelete) return
+  const openTeacherAssignment = (classroom: IClass) => {
+    setAssignmentClass(classroom)
+    setSelectedTeacherId(classroom.teacherId)
+  }
 
+  const assignTeacher = async () => {
+    if (!assignmentClass || !selectedTeacherId) return
+    const teacher = staff.find((member) => member.$id === selectedTeacherId)
+    if (!teacher) return
+
+    setIsAssigningTeacher(true)
     try {
-      const apiPath =
-        itemToDelete.type === "stuff"
-          ? "staff"
-          : itemToDelete.type === "event"
-          ? "events"
-          : "class"
-
-      const response = await fetch(`/api/${apiPath}/${itemToDelete.id}`, {
-        method: 'DELETE',
+      const response = await fetch(`/api/class/${assignmentClass.$id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: assignmentClass.name,
+          ageStart: assignmentClass.ageStart,
+          ageEnd: assignmentClass.ageEnd,
+          ageUnit: assignmentClass.ageUnit,
+          teacherId: teacher.$id,
+          teacherName: `${teacher.firstName} ${teacher.surname}`,
+        }),
       })
-
-      if (!response.ok) throw new Error('Failed to delete item')
-
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.message || "Teacher could not be changed.")
+      await dispatch(fetchClasses())
       toast({
-        title: "Success",
-        description: `${itemToDelete.type.charAt(0).toUpperCase() + itemToDelete.type.slice(1)} deleted successfully`,
+        title: "Teacher Changed",
+        description: `${teacher.firstName} ${teacher.surname} is now assigned to ${assignmentClass.name}.`,
       })
-
-      // Refresh the data
-      if (itemToDelete.type === 'class') {
-        dispatch(fetchClasses())
-      } else if (itemToDelete.type === 'event') {
-        dispatch(fetchEvents())
-      } else if (itemToDelete.type === 'stuff') {
-        dispatch(fetchStuff())
-      }
-
-      setIsDeleteDialogOpen(false)
-      setItemToDelete(null)
-    } catch (error) {
-      console.error('Error deleting item:', error)
+      setAssignmentClass(null)
+    } catch (assignmentError) {
       toast({
-        title: "Error",
-        description: `Failed to delete ${itemToDelete.type}`,
+        title: "Unable to Change Teacher",
+        description: assignmentError instanceof Error ? assignmentError.message : "Teacher could not be changed.",
         variant: "destructive",
       })
+    } finally {
+      setIsAssigningTeacher(false)
     }
   }
 
-  if (isLoading) return <div className="flex items-center justify-center h-screen">
-    <div className="animate-spin rounded-full h-32 w-32 border-t-2 border-b-2 border-emerald-500"></div>
-  </div>
-  if (error) return <div className="text-center py-10 text-red-500">{error}</div>
+  const deleteItem = async () => {
+    if (!deleteTarget) return
+    setIsDeleting(true)
+    try {
+      const apiPath =
+        deleteTarget.type === "staff"
+          ? "staff"
+          : deleteTarget.type === "event"
+          ? "events"
+          : "class"
+      const response = await fetch(`/api/${apiPath}/${deleteTarget.id}`, { method: "DELETE" })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.message || `${deleteTarget.name} could not be deleted.`)
+
+      if (deleteTarget.type === "class") await dispatch(fetchClasses())
+      if (deleteTarget.type === "event") await dispatch(fetchEvents())
+      if (deleteTarget.type === "staff") await Promise.all([dispatch(fetchStuff()), dispatch(fetchClasses())])
+      toast({ title: "Deleted", description: `${deleteTarget.name} was deleted successfully.` })
+      setDeleteTarget(null)
+    } catch (deleteError) {
+      toast({
+        title: "Cannot Delete",
+        description: deleteError instanceof Error ? deleteError.message : "This item could not be deleted.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsDeleting(false)
+    }
+  }
+
+  if (hasError) {
+    return (
+      <Card className="border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30">
+        <CardContent className="p-6 text-red-700 dark:text-red-200">
+          Classes and staff could not be loaded. Please refresh and try again.
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
-    <div className="p-5">
-      <div className="flex flex-col lg:flex-row gap-8">
-        <div className="lg:w-3/4">
-          <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
-            <h1 className="text-4xl font-bold text-gray-800">Staff Directory</h1>
-            <div className="flex gap-2">
-              <CsvStaffImport onImportComplete={() => dispatch(fetchStuff())} />
-              <div className="flex rounded-md  p-1">
-                <Button
-                  variant={viewMode === 'grid' ? 'default' : 'ghost'}
-                  size="icon"
-                  onClick={() => setViewMode('grid')}
-                  className={`rounded-r-none transition-colors ${
-                    viewMode === 'grid' 
-                      ? '  shadow-sm hover:bg-white' 
-                      : 'hover:bg-gray-200'
-                  }`}
-                >
-                  <LayoutGrid className={`h-4 w-4 ${viewMode === 'grid' ? 'text-emerald-500' : 'text-gray-500'}`} />
-                </Button>
-                <Button
-                  variant={viewMode === 'table' ? 'default' : 'ghost'}
-                  size="icon"
-                  onClick={() => setViewMode('table')}
-                  className={`rounded-l-none transition-colors ${
-                    viewMode === 'table' 
-                      ? 'bg-white shadow-sm hover:bg-white' 
-                      : 'hover:bg-gray-200'
-                  }`}
-                >
-                  <TableIcon className={`h-4 w-4 ${viewMode === 'table' ? 'text-emerald-500' : 'text-gray-500'}`} />
-                </Button>
-              </div>
-              <Link href="/manage-school/add-stuff">
-                <Button size="lg" className="bg-emerald-500 hover:bg-emerald-600 text-white">
-                  <PlusCircle className="h-5 w-5 mr-2" />
-                  Add New Staff
-                </Button>
-              </Link>
-            </div>
+    <div className="space-y-8 px-1 pb-8">
+      <section className="relative overflow-hidden rounded-[32px] border border-emerald-900/70 bg-[linear-gradient(135deg,#0f766e,#14532d_55%,#713f12)] px-6 py-7 text-white shadow-[0_30px_80px_rgba(15,118,110,0.2)] sm:px-8">
+        <div className="absolute right-0 top-0 h-52 w-52 rounded-full bg-emerald-200/10 blur-3xl" />
+        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.28em] text-emerald-100/75">
+              Classes and teaching team
+            </p>
+            <h1 className="mb-3 pt-0 text-4xl text-white sm:text-5xl">Put the right teacher with every class.</h1>
+            <p className="max-w-xl text-sm text-emerald-50/80 sm:text-base">
+              See student numbers, teacher workload, unassigned learners, and change class teachers without using IDs or technical forms.
+            </p>
           </div>
-          <div className="flex flex-col sm:flex-row gap-4 mb-6">
-            <div className="relative flex-grow">
-              <Input
-                type="text"
-                placeholder="Search staff..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10 pr-4 py-2 w-full"
-              />
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-            </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" className="w-full sm:w-auto">
-                  <Filter className="h-4 w-4 mr-2" />
-                  Filter by Position
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuItem onSelect={() => setSelectedPosition(null)}>All Positions</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setSelectedPosition("teacher")}>Teachers</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setSelectedPosition("assistant")}>Assistants</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setSelectedPosition("cook")}>Cook</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setSelectedPosition("administrator")}>Administrators</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:min-w-[520px]">
+            <HeroMetric label="Classes" value={classes.length} loading={isLoading} />
+            <HeroMetric label="Teaching team" value={teachingTeam.length} loading={isLoading} />
+            <HeroMetric label="Students placed" value={students.length - unassignedStudents.length} loading={isLoading} />
+            <HeroMetric label="Need placement" value={unassignedStudents.length} loading={isLoading} />
           </div>
+        </div>
+      </section>
 
-          {viewMode === 'grid' ? (
-            <motion.div 
-              className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.5 }}
-            >
-              {filteredStaff.map((member, index) => (
-                <motion.div
-                  key={member.$id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3, delay: index * 0.1 }}
-                >
-                  <Card className="overflow-hidden transform transition-all duration-300 hover:scale-105 hover:shadow-lg">
-                    <CardContent className="p-0">
-                      <div className={`h-2 ${positionColors[member.position.toLowerCase() as keyof typeof positionColors] || 'bg-gray-500'}`} />
-                      <div className="p-4">
-                        <div className="flex items-center justify-between mb-4">
-                          <Avatar className="h-16 w-16">
-                            <AvatarImage src="/assets/placeholderprofile.svg" alt="Profile picture" />
-                            <AvatarFallback className="text-lg">{member.firstName[0]}{member.surname[0]}</AvatarFallback>
+      {(classesNeedingTeacher.length > 0 || unassignedStudents.length > 0) && !isLoading && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {classesNeedingTeacher.length > 0 && (
+            <Link href="#classes" className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50/80 p-4 text-red-800 dark:border-red-900/60 dark:bg-red-950/25 dark:text-red-200">
+              <ShieldAlert className="h-5 w-5" />
+              <span><strong>{classesNeedingTeacher.length}</strong> class{classesNeedingTeacher.length === 1 ? "" : "es"} need a valid teacher assignment.</span>
+              <ArrowRight className="ml-auto h-4 w-4" />
+            </Link>
+          )}
+          {unassignedStudents.length > 0 && (
+            <Link href="/students/registration" className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/25 dark:text-amber-200">
+              <GraduationCap className="h-5 w-5" />
+              <span><strong>{unassignedStudents.length}</strong> student{unassignedStudents.length === 1 ? "" : "s"} still need a class.</span>
+              <ArrowRight className="ml-auto h-4 w-4" />
+            </Link>
+          )}
+        </div>
+      )}
+
+      <Tabs defaultValue="classes" className="space-y-6">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-2xl p-1 sm:grid-cols-4">
+          <TabsTrigger value="classes" className="rounded-xl py-2.5">Classes</TabsTrigger>
+          <TabsTrigger value="teachers" className="rounded-xl py-2.5">Teachers</TabsTrigger>
+          <TabsTrigger value="staff" className="rounded-xl py-2.5">All Staff</TabsTrigger>
+          <TabsTrigger value="events" className="rounded-xl py-2.5">Events</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="classes" id="classes" className="space-y-5">
+          <SectionHeader
+            eyebrow="Classroom overview"
+            title="Classes and teacher assignments"
+            description="Student counts and teacher changes are available directly from each card."
+            actions={
+              <Dialog open={classCreateOpen} onOpenChange={setClassCreateOpen}>
+                <DialogTrigger asChild>
+                  <Button><PlusCircle className="mr-2 h-4 w-4" />Add Class</Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-2xl">
+                  <DialogHeader><DialogTitle>Add a New Class</DialogTitle><DialogDescription>Create the class and choose its teacher.</DialogDescription></DialogHeader>
+                  <Classes onComplete={() => setClassCreateOpen(false)} />
+                </DialogContent>
+              </Dialog>
+            }
+          />
+          {isLoading ? (
+            <CardGridSkeleton />
+          ) : classes.length > 0 ? (
+            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {classes.map((classroom, index) => {
+                const teacher = staff.find((member) => member.$id === classroom.teacherId)
+                const studentCount = studentsByClass.get(classroom.$id) || 0
+                return (
+                  <motion.div key={classroom.$id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04 }}>
+                    <Card className="h-full overflow-hidden">
+                      <div className={`h-2 ${teacher ? "bg-gradient-to-r from-emerald-500 to-cyan-400" : "bg-gradient-to-r from-red-500 to-orange-400"}`} />
+                      <CardContent className="p-5">
+                        <div className="flex items-start justify-between gap-4">
+                          <div>
+                            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500 dark:text-slate-400">
+                              {formatAgeRange(classroom)}
+                            </p>
+                            <h2 className="mt-2 text-2xl font-semibold">{classroom.name}</h2>
+                          </div>
+                          <div className="rounded-2xl bg-emerald-50 px-3 py-2 text-center dark:bg-emerald-950/35">
+                            <p className="text-2xl font-bold text-emerald-800 dark:text-emerald-200">{studentCount}</p>
+                            <p className="text-[10px] uppercase tracking-wide text-emerald-700/70 dark:text-emerald-300/70">Students</p>
+                          </div>
+                        </div>
+
+                        <div className={`mt-5 flex items-center gap-3 rounded-2xl border p-4 ${teacher ? "border-stone-200/80 bg-stone-50/70 dark:border-slate-700 dark:bg-slate-800/45" : "border-red-200 bg-red-50 dark:border-red-900/60 dark:bg-red-950/25"}`}>
+                          <Avatar className="h-11 w-11 border border-emerald-200 dark:border-emerald-900">
+                            <AvatarImage src="/assets/placeholderprofile.svg" alt="" />
+                            <AvatarFallback>{teacher ? `${teacher.firstName[0]}${teacher.surname[0]}` : "?"}</AvatarFallback>
                           </Avatar>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                                <MoreHorizontal className="h-4 w-4" />
-                                <span className="sr-only">Open menu</span>
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                              <DropdownMenuItem asChild>
-                                <Link href={`/manage-school/stuff/${member.$id}`}>Edit</Link>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => {
-                                setItemToDelete({ id: member.$id, type: 'stuff' })
-                                setIsDeleteDialogOpen(true)
-                              }}>
-                                Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                          <div className="min-w-0">
+                            <p className="text-xs text-stone-500 dark:text-slate-400">Class teacher</p>
+                            <p className="truncate font-semibold">{teacher ? `${teacher.firstName} ${teacher.surname}` : "Teacher needs reassignment"}</p>
+                            {teacher && <p className="truncate text-xs text-stone-500 dark:text-slate-400">{teacher.position}</p>}
+                          </div>
                         </div>
-                        <h2 className="text-xl font-semibold mb-1">{member.firstName} {member.surname}</h2>
-                        <p className="text-sm font-medium text-gray-600 mb-3">{member.position}</p>
-                        <div className="flex items-center text-sm text-gray-500 mb-2">
-                          <MapPin className="h-4 w-4 mr-2 text-red-500" />
-                          <span className="truncate">{member.address1}</span>
+
+                        <div className="mt-5 grid grid-cols-2 gap-2">
+                          <Button variant="outline" onClick={() => openTeacherAssignment(classroom)}>
+                            <UserRoundCheck className="mr-2 h-4 w-4" />
+                            Change Teacher
+                          </Button>
+                          <Button variant="outline" asChild>
+                            <Link href={`/manage-school/class/${classroom.$id}`}><Edit className="mr-2 h-4 w-4" />Edit Class</Link>
+                          </Button>
                         </div>
-                        <div className="flex items-center text-sm text-gray-500">
-                          <Phone className="h-4 w-4 mr-2 text-green-500" />
-                          <span>{member.contact}</span>
+                        <Button
+                          variant="ghost"
+                          className="mt-2 w-full text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-300 dark:hover:bg-red-950/30"
+                          onClick={() => setDeleteTarget({ id: classroom.$id, type: "class", name: classroom.name })}
+                        >
+                          <Trash2 className="mr-2 h-4 w-4" />Delete Class
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  </motion.div>
+                )
+              })}
+            </div>
+          ) : (
+            <EmptyState icon={BookOpen} title="No classes yet" description="Create your first class and assign a teacher." />
+          )}
+        </TabsContent>
+
+        <TabsContent value="teachers" className="space-y-5">
+          <SectionHeader
+            eyebrow="Teaching team"
+            title="Teacher workload"
+            description="See which classes each teacher manages and quickly open their staff profile."
+            actions={<SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Search teachers…" />}
+          />
+          {isLoading ? <CardGridSkeleton /> : filteredTeachingTeam.length > 0 ? (
+            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {filteredTeachingTeam.map((teacher) => {
+                const assignedClasses = classesByTeacher.get(teacher.$id) || []
+                const assignedStudentCount = assignedClasses.reduce(
+                  (sum, classroom) => sum + (studentsByClass.get(classroom.$id) || 0),
+                  0
+                )
+                return (
+                  <Card key={teacher.$id} className="overflow-hidden">
+                    <CardContent className="p-5">
+                      <div className="flex items-start gap-4">
+                        <Avatar className="h-14 w-14 border border-emerald-200 dark:border-emerald-900">
+                          <AvatarImage src="/assets/placeholderprofile.svg" alt="" />
+                          <AvatarFallback className="text-lg">{teacher.firstName[0]}{teacher.surname[0]}</AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0 flex-1">
+                          <h2 className="truncate text-xl font-semibold">{teacher.firstName} {teacher.surname}</h2>
+                          <p className="text-sm text-emerald-700 dark:text-emerald-300">{teacher.position}</p>
                         </div>
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${assignedClasses.length > 0 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200" : "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-200"}`}>
+                          {assignedClasses.length > 0 ? `${assignedClasses.length} class${assignedClasses.length === 1 ? "" : "es"}` : "Unassigned"}
+                        </span>
+                      </div>
+                      <div className="mt-5 grid grid-cols-2 gap-3">
+                        <div className="rounded-2xl bg-stone-50 p-3 dark:bg-slate-800/50"><p className="text-xs text-stone-500 dark:text-slate-400">Classes</p><p className="mt-1 text-2xl font-bold">{assignedClasses.length}</p></div>
+                        <div className="rounded-2xl bg-stone-50 p-3 dark:bg-slate-800/50"><p className="text-xs text-stone-500 dark:text-slate-400">Students</p><p className="mt-1 text-2xl font-bold">{assignedStudentCount}</p></div>
+                      </div>
+                      <div className="mt-4 flex min-h-9 flex-wrap gap-2">
+                        {assignedClasses.length > 0 ? assignedClasses.map((classroom) => (
+                          <button key={classroom.$id} type="button" onClick={() => openTeacherAssignment(classroom)} className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200">
+                            {classroom.name}
+                          </button>
+                        )) : <p className="text-xs text-stone-500 dark:text-slate-400">Available for a class assignment.</p>}
+                      </div>
+                      <div className="mt-5 flex gap-2">
+                        <Button variant="outline" className="flex-1" asChild><Link href={`/manage-school/stuff/${teacher.$id}`}><Edit className="mr-2 h-4 w-4" />Edit Profile</Link></Button>
+                        {teacher.contact && <Button variant="ghost" size="icon" asChild><a href={`tel:${teacher.contact}`} aria-label={`Call ${teacher.firstName}`}><Phone className="h-4 w-4" /></a></Button>}
                       </div>
                     </CardContent>
                   </Card>
-                </motion.div>
-              ))}
-            </motion.div>
-          ) : (
-            <StaffTable 
-              staff={filteredStaff} 
-              onDelete={(id) => {
-                setItemToDelete({ id, type: 'stuff' })
-                setIsDeleteDialogOpen(true)
-              }}
-            />
-          )}
-        </div>
-        <div className="lg:w-1/4 flex flex-col">
-          <Card className="bg-white shadow-xl rounded-lg overflow-hidden row-span-1">
-            <div className="bg-gradient-to-r from-blue-500 to-purple-600 p-4">
-              <h2 className="text-2xl font-bold text-white mb-2">Classes</h2>
-              <p className="text-blue-100">Overview of all classes</p>
+                )
+              })}
             </div>
-            <CardContent className="p-4">
-              <Dialog>
-                <DialogTrigger asChild>
-                  <Button className="w-full mb-4 bg-purple-500 hover:bg-purple-600 text-white">
-                    <PlusCircle className="h-4 w-4 mr-2" />
-                    Add New Class
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="bg-white">
-                  <DialogHeader>
-                    <DialogTitle>Add New Class</DialogTitle>
-                    <DialogDescription>Add a new class to the system.</DialogDescription>
-                  </DialogHeader>
-                  <Classes />
-                </DialogContent>
-              </Dialog>
-              <div className="space-y-4">
-                {classes.map((classData, index) => (
-                  <motion.div
-                    key={classData.$id}
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.3, delay: index * 0.1 }}
-                  >
-                    <Card className="bg-gray-50 hover:bg-gray-100 transition-colors duration-200">
-                      <CardContent className="p-4">
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <h3 className="font-semibold text-lg mb-1">Class {classData.name}</h3>
-                            <p className="text-sm text-gray-600">Teacher: {classData.teacherName}</p>
-                          </div>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                                <MoreHorizontal className="h-4 w-4" />
-                                <span className="sr-only">Open menu</span>
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem asChild>
-                                <Link href={`/manage-school/class/${classData.$id}`}>
-                                  <Edit className="h-4 w-4 mr-2" />
-                                  Edit
-                                </Link>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => {
-                                  setItemToDelete({ id: classData.$id, type: 'class' })
-                                  setIsDeleteDialogOpen(true)
-                                }}
-                              >
-                                <Trash2 className="h-4 w-4 mr-2 text-red-500" />
-                                Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </motion.div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="bg-white shadow-xl rounded-lg overflow-hidden mt-6">
-            <div className="bg-gradient-to-r from-blue-500 to-purple-600 p-4">
-              <h2 className="text-2xl font-bold text-white mb-2">Events</h2>
-              <p className="text-blue-100">Overview of all Events</p>
-            </div>
-            <CardContent className="p-4">
-              <Dialog>
-                <DialogTrigger asChild>
-                  <Button className="w-full mb-4 bg-purple-500 hover:bg-purple-600 text-white">
-                    <PlusCircle className="h-4 w-4 mr-2" />
-                    Create New Event
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="bg-white">
-                  <DialogHeader className="hidden">
-                    <DialogTitle>Create New Event</DialogTitle>
-                    <DialogDescription>Add a new event to the system.</DialogDescription>
-                  </DialogHeader>
-                  <Event />
-                </DialogContent>
-              </Dialog>
-              <div className="space-y-4">
-                {events.map((event: IEvent, index) => (
-                  <motion.div
-                    key={event.$id}
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.3, delay: index * 0.1 }}
-                  >
-                    <Card className="bg-gray-50 hover:bg-gray-100 transition-colors duration-200">
-                      <CardContent className="p-4">
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <h3 className="font-semibold text-lg mb-1">{event.eventName}</h3>
-                            <p className="text-sm text-gray-600">Description: {event.description}</p>
-                            <p className="text-sm text-gray-600">Price: R {event.amount}.00</p>
-                            <p className="text-sm text-gray-600">Date: {new Date(event.date).toLocaleDateString()}</p>
-                          </div>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                                <MoreHorizontal className="h-4 w-4" />
-                                <span className="sr-only">Open menu</span>
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem asChild>
-                                <Link href={`/manage-school/event/${event.$id}`}>
-                                  <Edit className="h-4 w-4 mr-2" />
-                                  Edit
-                                </Link>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => {
-                                  setItemToDelete({ id: event.$id, type: 'event' })
-                                  setIsDeleteDialogOpen(true)
-                                }}
-                              >
-                                <Trash2 className="h-4 w-4 mr-2 text-red-500" />
-                                Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </motion.div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+          ) : <EmptyState icon={Users} title="No teachers found" description="Add a teacher or adjust your search." />}
+        </TabsContent>
 
-      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <TabsContent value="staff" className="space-y-5">
+          <SectionHeader
+            eyebrow="Staff directory"
+            title="All staff members"
+            description="Manage teachers, assistants, administrators, and support staff."
+            actions={
+              <div className="flex flex-wrap gap-2">
+                <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Search staff…" />
+                <CsvStaffImport onImportComplete={() => dispatch(fetchStuff())} />
+                <Button asChild><Link href="/manage-school/add-stuff"><PlusCircle className="mr-2 h-4 w-4" />Add Staff</Link></Button>
+              </div>
+            }
+          />
+          {isLoading ? <Skeleton className="h-[420px] rounded-[28px]" /> : (
+            <Card className="overflow-hidden"><CardContent className="p-0"><StaffTable staff={filteredStaff} onDelete={(id) => {
+              const member = staff.find((item) => item.$id === id)
+              setDeleteTarget({ id, type: "staff", name: member ? `${member.firstName} ${member.surname}` : "Staff member" })
+            }} /></CardContent></Card>
+          )}
+        </TabsContent>
+
+        <TabsContent value="events" className="space-y-5">
+          <SectionHeader
+            eyebrow="School calendar"
+            title="Events"
+            description="Keep upcoming school activities visible to the admin team."
+            actions={
+              <Dialog>
+                <DialogTrigger asChild><Button><PlusCircle className="mr-2 h-4 w-4" />Create Event</Button></DialogTrigger>
+                <DialogContent><DialogHeader><DialogTitle>Create Event</DialogTitle><DialogDescription>Add an activity to the school calendar.</DialogDescription></DialogHeader><Event /></DialogContent>
+              </Dialog>
+            }
+          />
+          {isLoading ? <CardGridSkeleton /> : events.length > 0 ? (
+            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {events.map((event: IEvent) => (
+                <Card key={event.$id} className="overflow-hidden">
+                  <CardContent className="p-5">
+                    <div className="flex items-start justify-between gap-4">
+                      <span className="rounded-2xl bg-blue-100 p-3 text-blue-700 dark:bg-blue-950/50 dark:text-blue-200"><CalendarDays className="h-5 w-5" /></span>
+                      <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-medium dark:bg-slate-800">{new Date(event.date).toLocaleDateString("en-ZA", { day: "2-digit", month: "short", year: "numeric" })}</span>
+                    </div>
+                    <h2 className="mt-4 text-xl font-semibold">{event.eventName}</h2>
+                    <p className="mt-2 line-clamp-2 text-sm text-stone-500 dark:text-slate-400">{event.description}</p>
+                    <div className="mt-5 flex gap-2">
+                      <Button variant="outline" className="flex-1" asChild><Link href={`/manage-school/event/${event.$id}`}><Edit className="mr-2 h-4 w-4" />Edit</Link></Button>
+                      <Button variant="ghost" size="icon" className="text-red-600" onClick={() => setDeleteTarget({ id: event.$id, type: "event", name: event.eventName })}><Trash2 className="h-4 w-4" /></Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : <EmptyState icon={CalendarDays} title="No events yet" description="Create the next school activity." />}
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={Boolean(assignmentClass)} onOpenChange={(open) => !open && setAssignmentClass(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change Class Teacher</DialogTitle>
+            <DialogDescription>
+              Choose the staff member responsible for {assignmentClass?.name}. The previous teacher will be replaced immediately.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <label className="text-sm font-medium">New class teacher</label>
+              <Select1 value={selectedTeacherId} onValueChange={setSelectedTeacherId}>
+                <SelectTrigger className="mt-2"><SelectValue1 placeholder="Choose a staff member" /></SelectTrigger>
+                <SelectContent>
+                  {staff.map((member) => (
+                    <SelectItem key={member.$id} value={member.$id}>
+                      {member.firstName} {member.surname} — {member.position}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select1>
+            </div>
+            {selectedTeacherId && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-sm dark:border-emerald-900/60 dark:bg-emerald-950/25">
+                {(() => {
+                  const teacher = staff.find((member) => member.$id === selectedTeacherId)
+                  const workload = classesByTeacher.get(selectedTeacherId)?.length || 0
+                  return teacher ? (
+                    <div className="flex items-center justify-between gap-4">
+                      <div><p className="font-semibold">{teacher.firstName} {teacher.surname}</p><p className="text-stone-500 dark:text-slate-400">{teacher.position}</p></div>
+                      <span className="rounded-full bg-white px-3 py-1 text-xs font-medium dark:bg-slate-900">{workload} current class{workload === 1 ? "" : "es"}</span>
+                    </div>
+                  ) : null
+                })()}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setAssignmentClass(null)}>Cancel</Button>
+              <Button onClick={assignTeacher} disabled={!selectedTeacherId || isAssigningTeacher}>
+                <UserRoundCheck className="mr-2 h-4 w-4" />
+                {isAssigningTeacher ? "Changing…" : "Confirm Teacher"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {deleteTarget?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This action cannot be undone. This will permanently delete the selected item.
+              Assigned teachers and classes containing students cannot be deleted. Reassign them first to protect school records.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete}>Delete</AlertDialogAction>
+            <AlertDialogAction onClick={deleteItem} disabled={isDeleting} className="bg-red-600 text-white hover:bg-red-700">
+              {isDeleting ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </div>
   )
+}
+
+function HeroMetric({ label, value, loading }: { label: string; value: number; loading: boolean }) {
+  return (
+    <div className="rounded-2xl border border-emerald-800/70 bg-slate-950/20 px-3 py-3 backdrop-blur-sm">
+      <p className="text-[10px] uppercase tracking-[0.16em] text-emerald-50/65">{label}</p>
+      {loading ? <Skeleton className="mt-2 h-7 w-12 bg-emerald-950/70" /> : <p className="mt-1 text-2xl font-bold">{value}</p>}
+    </div>
+  )
+}
+
+function SectionHeader({ eyebrow, title, description, actions }: { eyebrow: string; title: string; description: string; actions: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-700/70 dark:text-emerald-300/70">{eyebrow}</p>
+        <h2 className="mt-1 text-2xl font-semibold">{title}</h2>
+        <p className="mt-1 text-sm text-stone-500 dark:text-slate-400">{description}</p>
+      </div>
+      {actions}
+    </div>
+  )
+}
+
+function SearchField({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
+  return (
+    <div className="relative min-w-[220px]">
+      <Search className="absolute left-3 top-3.5 h-4 w-4 text-stone-400" />
+      <Input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="pl-9" />
+    </div>
+  )
+}
+
+function CardGridSkeleton() {
+  return <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((item) => <Skeleton key={item} className="h-[320px] rounded-[28px]" />)}</div>
+}
+
+function EmptyState({ icon: Icon, title, description }: { icon: React.ComponentType<{ className?: string }>; title: string; description: string }) {
+  return (
+    <div className="rounded-[28px] border border-dashed border-stone-300 px-6 py-14 text-center dark:border-slate-700">
+      <Icon className="mx-auto h-8 w-8 text-stone-400" />
+      <h3 className="mt-3 text-lg font-semibold">{title}</h3>
+      <p className="mt-1 text-sm text-stone-500 dark:text-slate-400">{description}</p>
+    </div>
+  )
+}
+
+function formatAgeRange(classroom: IClass) {
+  if (classroom.ageUnit === "months") return `${classroom.ageStart}–${classroom.ageEnd} months`
+  if (classroom.ageStart === classroom.ageEnd) return `${classroom.ageStart} year${classroom.ageStart === 1 ? "" : "s"}`
+  return `${classroom.ageStart}–${classroom.ageEnd} years`
 }

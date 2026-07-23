@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
-import { Home, Sprout, PanelLeft, Archive, Users, Landmark, Clipboard, User, Search, LogOut, Bell, Sparkles } from "lucide-react";
+import { Home, Sprout, PanelLeft, Archive, Users, Landmark, Clipboard, User, Search, LogOut, Bell, ShieldCheck } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Input } from "@/components/ui/input";
@@ -46,10 +46,10 @@ const HeaderNav = () => {
 
   return (
     <header className="sticky top-0 z-30 px-1 pt-1 sm:px-4">
-      <div className="glassmorphism flex min-h-[76px] items-center gap-3 rounded-[28px] px-4 py-3 sm:gap-4 sm:px-6">
+      <div className="glassmorphism flex min-h-[68px] items-center gap-2 rounded-lg px-3 py-3 sm:gap-3 sm:px-4 lg:px-5">
       <Sheet>
         <SheetTrigger asChild>
-          <Button size="icon" variant="outline" className="sm:hidden">
+          <Button size="icon" variant="outline" className="shrink-0 rounded-md sm:hidden">
             <PanelLeft className="h-5 w-5" />
             <span className="sr-only">Toggle Menu</span>
           </Button>
@@ -71,34 +71,34 @@ const HeaderNav = () => {
       </Sheet>
 
       <div className="min-w-0">
-        <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-emerald-700/75 dark:text-emerald-300/75 sm:text-[11px] sm:tracking-[0.28em]">
-          <Sparkles className="h-3.5 w-3.5" />
-          Operations command center
+        <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-teal-700 dark:text-teal-300 sm:text-[11px]">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          Secure live workspace
         </div>
-        <h1 className="truncate pt-1 text-xl font-bold text-stone-900 dark:text-slate-100 sm:text-[2rem]">Sprout School Suite</h1>
+        <h1 className="truncate pt-1 text-lg font-bold text-slate-950 dark:text-slate-100 sm:text-2xl">Sprout School Suite</h1>
         <p className="hidden text-sm text-stone-500 dark:text-slate-400 sm:block">{todayLabel}</p>
       </div>
-      <div className="relative ml-auto hidden flex-1 md:block md:basis-[260px] lg:max-w-md">
+      <div className="relative ml-auto hidden flex-1 md:block md:basis-[240px] lg:max-w-md">
         <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input type="search" placeholder="Search students, classes, payments..." className="w-full pl-9" />
+        <Input type="search" placeholder="Search students, classes, payments..." className="h-9 w-full rounded-md pl-9" />
       </div>
 
       {me && (
-        <div className="hidden items-center gap-3 rounded-2xl border border-stone-200/80 bg-white/60 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/60 md:flex">
+        <div className="hidden max-w-[240px] items-center gap-3 rounded-md border border-slate-200 bg-white/70 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/60 md:flex">
           <Avatar className="h-10 w-10 border border-emerald-200 dark:border-emerald-800">
             <AvatarImage src={me.profileImage || ""} alt={me.fullName} />
             <AvatarFallback>{initials}</AvatarFallback>
           </Avatar>
-          <div className="leading-tight">
-            <p className="text-sm font-semibold text-stone-800 dark:text-slate-100">{me.fullName}</p>
-            <p className="text-xs uppercase tracking-[0.16em] text-stone-500 dark:text-slate-400">{me.role}</p>
+          <div className="min-w-0 leading-tight">
+            <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{me.fullName}</p>
+            <p className="truncate text-xs uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">{me.role}</p>
           </div>
         </div>
       )}
-      <Button variant="outline" size="icon" className="hidden sm:inline-flex" aria-label="Notifications">
+      <Button variant="outline" size="icon" className="hidden shrink-0 rounded-md sm:inline-flex" aria-label="Notifications">
         <Bell className="h-4 w-4" />
       </Button>
-      <Button variant="ghost" size="icon" onClick={logout}>
+      <Button variant="ghost" size="icon" className="shrink-0 rounded-md" onClick={logout} aria-label="Log out">
         <LogOut className="h-5 w-5" />
       </Button>
       </div>

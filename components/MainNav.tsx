@@ -86,23 +86,23 @@ const MainNav = ({ isExpanded, onToggle }: MainNavProps) => {
 
   return (
     <section>
-      <aside className={cn("fixed inset-y-4 left-0 z-40 hidden flex-col overflow-hidden border border-slate-700/70 bg-[linear-gradient(180deg,rgba(15,23,42,0.98),rgba(20,83,45,0.96))] text-white shadow-[0_30px_80px_rgba(15,23,42,0.28)] backdrop-blur-xl transition-all duration-300 sm:flex", isExpanded ? "w-72 rounded-r-[2rem] px-3" : "w-20 rounded-r-[1.75rem] px-2")}>
-        <div className="flex items-center justify-between px-2 py-5">
-          <Link href="/" className="group flex h-12 items-center gap-3 rounded-full px-1">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-800/70 ring-1 ring-slate-700/80">
+      <aside className={cn("fixed inset-y-4 left-0 z-40 hidden flex-col overflow-hidden border border-slate-800/80 bg-slate-950 text-white shadow-[0_22px_54px_rgba(15,23,42,0.22)] transition-all duration-300 sm:flex", isExpanded ? "w-72 rounded-r-lg px-3" : "w-20 rounded-r-lg px-2")}>
+        <div className="flex items-center justify-between border-b border-slate-800 px-2 py-4">
+          <Link href="/" className="group flex h-12 items-center gap-3 rounded-md px-1">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-slate-900 ring-1 ring-slate-700/80">
               <Image src="/assets/logoSSS.png" width={32} height={32} alt="SSS Logo" className="rounded-xl" />
             </div>
             {isExpanded && (
               <div className="space-y-0.5">
-                <span className="block text-sm font-semibold tracking-wide text-white">Sprout School Suite</span>
-                <span className="block text-xs text-emerald-100/70">Daycare operations</span>
+                <span className="block text-sm font-semibold text-white">Sprout School Suite</span>
+                <span className="block text-xs text-slate-400">Live daycare data</span>
               </div>
             )}
           </Link>
           <button
             type="button"
             onClick={onToggle}
-            className="rounded-xl border border-slate-700/80 bg-slate-800/60 p-2 text-slate-300 transition hover:border-emerald-700/60 hover:bg-emerald-900/60 hover:text-white"
+            className="rounded-md border border-slate-700 bg-slate-900 p-2 text-slate-300 transition hover:border-teal-600 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
             aria-label="Toggle sidebar"
           >
             {isExpanded ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
@@ -110,8 +110,8 @@ const MainNav = ({ isExpanded, onToggle }: MainNavProps) => {
         </div>
 
         {isExpanded && (
-          <div className="mb-4 rounded-2xl border border-emerald-800/55 bg-emerald-950/35 px-4 py-3 text-xs text-emerald-50/75">
-            Enrolment, fees, staffing, and finance in one workspace.
+          <div className="mx-1 my-4 rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-300">
+            Enrolment, fees, staffing, and finance.
           </div>
         )}
 
@@ -126,7 +126,7 @@ const MainNav = ({ isExpanded, onToggle }: MainNavProps) => {
                 <TooltipProvider key={group.label}>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Link href={group.route} className={cn("mb-2 flex h-12 w-12 items-center justify-center rounded-2xl border transition-colors", isActive ? "border-amber-700/50 bg-amber-400/15 text-amber-50 shadow-lg" : "border-slate-700/60 bg-slate-800/40 text-slate-300 hover:border-emerald-800/70 hover:bg-emerald-950/50 hover:text-white")}>
+                      <Link href={group.route} className={cn("mb-2 flex h-12 w-12 items-center justify-center rounded-md border transition-colors", isActive ? "border-teal-500/70 bg-teal-500/15 text-teal-50" : "border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700 hover:bg-slate-800 hover:text-white")}>
                         <Icon className="h-5 w-5" />
                         <span className="sr-only">{group.label}</span>
                       </Link>
@@ -138,14 +138,14 @@ const MainNav = ({ isExpanded, onToggle }: MainNavProps) => {
             }
 
             return (
-              <div key={group.label} className="mb-2 rounded-2xl border border-transparent">
+              <div key={group.label} className="mb-2 rounded-md border border-transparent">
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.label)}
-                  className={cn("flex w-full items-center justify-between rounded-2xl px-3 py-3 text-left transition-colors", isActive ? "bg-emerald-900/70 text-white shadow-lg" : "text-slate-300 hover:bg-slate-800/55 hover:text-white")}
+                  className={cn("flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400", isActive ? "bg-teal-600/20 text-white ring-1 ring-teal-500/40" : "text-slate-300 hover:bg-slate-900 hover:text-white")}
                 >
                   <span className="flex items-center gap-3 text-sm font-medium">
-                    <span className={cn("flex h-9 w-9 items-center justify-center rounded-xl border", isActive ? "border-amber-700/45 bg-amber-400/15" : "border-slate-700/70 bg-slate-800/45")}>
+                    <span className={cn("flex h-8 w-8 items-center justify-center rounded-md border", isActive ? "border-teal-500/45 bg-teal-500/15" : "border-slate-800 bg-slate-900")}>
                       <Icon className="h-4 w-4" />
                     </span>
                     {group.label}
@@ -161,7 +161,7 @@ const MainNav = ({ isExpanded, onToggle }: MainNavProps) => {
                         <Link
                           key={shortcut.route}
                           href={shortcut.route}
-                          className={cn("block rounded-xl px-3 py-2 text-xs transition-colors", isShortcutActive ? "bg-amber-400/15 font-medium text-amber-50" : "text-emerald-50/65 hover:bg-slate-800/55 hover:text-white")}
+                          className={cn("block rounded-md px-3 py-2 text-xs transition-colors", isShortcutActive ? "bg-teal-500/15 font-medium text-teal-50" : "text-slate-400 hover:bg-slate-900 hover:text-white")}
                         >
                           {shortcut.label}
                         </Link>
